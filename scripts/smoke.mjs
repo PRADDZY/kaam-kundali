@@ -60,13 +60,14 @@ async function verify() {
     throw new Error("The sample image is empty.");
 }
 
-for (let attempt = 1; attempt <= 6; attempt++) {
+const attempts = mode === "production" ? 16 : 6;
+for (let attempt = 1; attempt <= attempts; attempt++) {
   try {
     await verify();
     console.log(`Verified ${mode} at ${origin.origin} for ${expectedCommit}.`);
     break;
   } catch (error) {
-    if (attempt === 6) throw error;
+    if (attempt === attempts) throw error;
     await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
 }

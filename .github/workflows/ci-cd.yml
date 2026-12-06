@@ -125,9 +125,8 @@ jobs:
             echo "Superseded by $latest. Candidate was left unpromoted." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if ! npx --no-install vercel promote "$CANDIDATE_URL" --yes --timeout 3m --token "$VERCEL_TOKEN"; then
+          if ! node scripts/vercel-promote.mjs "$candidate"; then
             echo "Promotion reported an error. Checking public state before any retry." >> "$GITHUB_STEP_SUMMARY"
-            npx --no-install vercel promote status --timeout 1m --token "$VERCEL_TOKEN" || true
           fi
           if ! node scripts/smoke.mjs "$PRODUCTION_URL" "$GITHUB_SHA" production; then
             current=$(node scripts/vercel-reference.mjs "$PRODUCTION_URL") || current=unknown
