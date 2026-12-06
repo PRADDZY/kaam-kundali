@@ -92,9 +92,12 @@ jobs:
           echo "Previous production deployment: $previous" >> "$GITHUB_STEP_SUMMARY"
           npx --no-install vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
           npx --no-install vercel build --prod --token "$VERCEL_TOKEN"
-          deployment=$(npx --no-install vercel deploy --prebuilt --prod --skip-domain --yes --json --env "RELEASE_SHA=$RELEASE_SHA" --token "$VERCEL_TOKEN")
-          url=$(jq -er 'select(.status == "ok") | .deployment.url | select(type == "string")' <<< "$deployment")
-          [[ "$url" =~ ^https://[a-z0-9-]+\.vercel\.app/?$ ]]
+          release_run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          npx --no-install vercel deploy --prebuilt --prod --skip-domain --yes --meta "releaseRun=$release_run" --env "RELEASE_SHA=$RELEASE_SHA" --token "$VERCEL_TOKEN"
+          deployments=$(npx --no-install vercel list --environment production --status READY --meta "releaseRun=$release_run" --json --token "$VERCEL_TOKEN")
+          hostname=$(jq -er '.deployments | if length == 1 then .[0] | select(.state == "READY" and .target == "production") | .url else error("Expected one ready deployment for this workflow run") end' <<< "$deployments")
+          [[ "$hostname" =~ ^[a-z0-9-]+\.vercel\.app$ ]]
+          url="https://$hostname"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Candidate: $url" >> "$GITHUB_STEP_SUMMARY"
 
