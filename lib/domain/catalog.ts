@@ -15,7 +15,7 @@ export type Category = (typeof CATEGORY_IDS)[number];
 export type ContributionRole = (typeof ROLE_IDS)[number];
 export type Locale = (typeof LOCALES)[number];
 
-export const CATEGORY_TAGS: Record<Category, readonly string[]> = {
+const taxonomy = {
   plumbing: ["pipework", "sink", "tap"],
   painting: ["walls", "trim", "preparation"],
   carpentry: ["cabinets", "joinery", "shelving"],
@@ -23,7 +23,10 @@ export const CATEGORY_TAGS: Record<Category, readonly string[]> = {
   "masonry-tiling": ["tile", "grout", "masonry"],
   welding: ["metalwork", "welding", "fabrication"],
   other: ["maintenance", "installation", "assembly"],
-};
+} as const satisfies Record<Category, readonly string[]>;
+
+export type TradeTag = (typeof taxonomy)[Category][number];
+export const CATEGORY_TAGS: Record<Category, readonly string[]> = taxonomy;
 
 export const LIMITS = {
   selectedFiles: 20,

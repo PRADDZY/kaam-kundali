@@ -78,7 +78,9 @@ async function recover(page: Page, code: string) {
     await form.locator("summary").click();
   }
   await form.locator('input[type="password"]').fill(code);
-  await form.getByRole("button", { name: "Recover a portfolio" }).click();
+  await form
+    .getByRole("button", { name: "Recover a portfolio" })
+    .press("Enter");
 }
 
 async function cleanup(page: Page, origin: string) {
@@ -177,7 +179,9 @@ test("publishes a no-key draft, restores it on another device and withdraws its 
     expect(message).toContain(publicUrl.href);
 
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "Remove from public view" }).click();
+    await page
+      .getByRole("button", { name: "Remove from public view" })
+      .press("Enter");
     await expect
       .poll(async () => (await viewer.request.get(photoPath)).status())
       .toBe(404);
@@ -201,7 +205,7 @@ test("publishes a no-key draft, restores it on another device and withdraws its 
     await recover(fresh, recoveryCode);
     await fresh
       .getByRole("button", { name: "Restore latest publication" })
-      .click();
+      .press("Enter");
     const restored = fresh.locator("details.project-editor").first();
     await expect(restored).toBeAttached();
     if (
@@ -244,7 +248,7 @@ test("publishes a no-key draft, restores it on another device and withdraws its 
     fresh.once("dialog", (dialog) => dialog.accept());
     await fresh
       .getByRole("button", { name: "Remove from public view" })
-      .click();
+      .press("Enter");
     await expect
       .poll(async () => (await viewer.request.get(photoPath)).status())
       .toBe(404);

@@ -42,6 +42,23 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           npm run check
 
+      - name: Summarize measured coverage and accessibility
+        run: |
+          jq -r '.total | "Vitest coverage: statements \(.statements.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%, lines \(.lines.pct)%."' coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+          reports=(test-results/axe-{workspace,expanded-project,validation,final-preview,public-sample,search-results}.json)
+          jq -es 'all(.[]; .passedRules > 0 and (.violations | length) == 0)' "${reports[@]}" > /dev/null
+          echo "Accessibility: all six fixture scans passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save fixture accessibility and unit coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-reports
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            coverage/
+            test-results/axe-*.json
+
       - name: Secret and runtime dependency checks
         env:
           GH_TOKEN: ${{ github.token }}

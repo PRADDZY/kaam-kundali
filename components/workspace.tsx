@@ -5,41 +5,28 @@ import {
   useEffect,
   useRef,
   useState,
+  useTransition,
   type ChangeEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { AI_MAX_BATCH, type Suggestion } from "@/lib/ai/contracts";
-import { DEMO_IMAGE_URL, loadDemoPhotos, replayDemo } from "@/lib/ai/replay";
-import { LOCALES, type Locale } from "@/lib/domain/catalog";
-import type { PublicationManifest } from "@/lib/domain/publication";
+import { DEMO_IMAGE_URL } from "@/lib/ai/replay";
+import { type Locale } from "@/lib/domain/catalog";
+import type { DraftState } from "@/lib/browser/draft";
 import {
-  applySuggestions,
-  combineProjects,
-  editProject,
-  createDraft,
-  groupPhoto,
-  makeProject,
-  markApproved,
-  removeProject,
-  repeatedIds,
-  splitProject,
-  updatePhoto,
-  type DraftPhoto,
-  type DraftState,
-} from "@/lib/browser/draft";
-import {
+  DraftSourceChanged,
   adoptLegacyDraft,
   associateDraft,
   hasDraftContent,
   replaceDraft,
   restoreArchivedDraft,
+  type SavedDraft,
 } from "@/lib/browser/local-draft";
 import {
   comparePublication,
-  makeManifest,
   rememberPublishedAssets,
 } from "@/lib/browser/publication-draft";
-import { aiImage, importPhotos, type PhotoError } from "@/lib/browser/photos";
+import { freshDraft, usePhotoWork } from "@/lib/browser/use-photo-work";
 import {
   ApiError,
   getPublication,
@@ -63,28 +50,12 @@ import {
   submitPublication,
   type PublicationAttempt,
 } from "@/lib/browser/workspace-publication";
-import { localeName, textFor, type TextKey } from "@/lib/browser/strings";
-import { Header } from "./site-header";
-import { PortfolioView } from "./portfolio-view";
-import { PhotoTile, ProjectEditor } from "./project-editor";
-import { OwnerHistory } from "./owner-history";
-
-function freshDraft(source: DraftState, sample = false): DraftState {
-  return {
-    ...createDraft(source.portfolioSlug, sample ? "en" : source.language),
-    revision: source.revision + 1,
-    ...(sample
-      ? {
-          profile: {
-            displayName: "Ramesh Patil",
-            serviceArea: "Pune",
-            contact: "",
-          },
-          demo: true,
-        }
-      : {}),
-  };
-}
+import { textFor, type TextKey } from "@/lib/browser/strings";
+import { LocalDraftStatus } from "./local-draft-status";
+import { Header, type WorkspaceNavigation } from "./site-header";
+import { PublicationReview, type Preview } from "./publication-review";
+import { DraftEditor } from "./draft-editor";
+import { OwnerManagement } from "./owner-management";
 
 function useLocale() {
   const [locale, setLocale] = useState<Locale>("en");
@@ -102,32 +73,26 @@ function useLocale() {
   ] as const;
 }
 
-type Preview = {
-  proposal: PublicationManifest;
-  final?: Awaited<ReturnType<typeof preparePublication>>;
-  stagedAssetIds?: ReadonlyMap<string, string>;
-  previousPublicManifest?: PublicationManifest;
-};
-
 export function Workspace() {
+  const router = useRouter();
+  const [leaving, startNavigation] = useTransition();
   const [locale, setLocale] = useLocale();
   const [code, setCode] = useState<{ value: string; slug: string } | null>(
     null,
   );
   const [recovery, setRecovery] = useState("");
   const [notice, setNotice] = useState<TextKey | null>(null);
-  const [problems, setProblems] = useState<
-    { name: string; error: PhotoError }[]
-  >([]);
-  const [failedAnalysis, setFailedAnalysis] = useState<string[]>([]);
-  const [working, setWorking] = useState(false);
-  const [replacingPhotos, setReplacingPhotos] = useState(false);
+  const photoWork = usePhotoWork(setNotice);
+  const {
+    working,
+    replacingPhotos,
+    problems,
+    failedAnalysis,
+    reset: resetPhotoWork,
+  } = photoWork;
   const [saving, setSaving] = useState(false);
   const [canCancel, setCanCancel] = useState(false);
-  const [consented, setConsented] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [qr, setQr] = useState("");
-  const run = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const attempt = useRef<PublicationAttempt | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -136,30 +101,32 @@ export function Workspace() {
   const ownerHeading = useRef<HTMLHeadingElement>(null);
   const t = (key: TextKey) => textFor(locale, key);
   const invalidateWork = useCallback(() => {
-    run.current?.abort();
-    run.current = null;
+    resetPhotoWork();
     operation.current?.abort();
     operation.current = null;
     attempt.current = null;
-    setWorking(false);
-    setReplacingPhotos(false);
     setSaving(false);
     setCanCancel(false);
     setPreview(null);
-    setQr("");
-    setProblems([]);
-    setFailedAnalysis([]);
-    setConsented(false);
-  }, []);
+  }, [resetPhotoWork]);
   const workspace = useOwnerWorkspace(invalidateWork);
   const {
     draft,
     draftRef: currentDraft,
     owner,
     ownerRef,
-    ready,
+    ready: hydrated,
     storageFailed,
   } = workspace;
+  const ready = hydrated && !workspace.conflict;
+
+  const navigateAfterSave: WorkspaceNavigation = (href, event) => {
+    event.preventDefault();
+    if (workspace.conflict || leaving) return;
+    startNavigation(async () => {
+      if (await workspace.prepareToLeave()) router.push(href);
+    });
+  };
 
   function change(mutator: (source: DraftState) => DraftState) {
     const updated = mutator(currentDraft.current);
@@ -170,7 +137,6 @@ export function Workspace() {
 
   useEffect(
     () => () => {
-      run.current?.abort();
       operation.current?.abort();
     },
     [],
@@ -180,76 +146,15 @@ export function Workspace() {
     if (preview) previewHeading.current?.focus();
   }, [preview]);
 
-  async function pickPhotos(files: File[], demo: boolean) {
-    const previous = currentDraft.current;
-    const replacing = demo || previous.demo;
-    if (
-      hasDraftContent(previous) &&
-      replacing &&
-      !window.confirm(t("replaceLocalDraft"))
-    )
-      return;
-    const controller = new AbortController();
-    run.current = controller;
-    setWorking(true);
-    setReplacingPhotos(replacing);
-    setNotice(null);
-    setProblems([]);
-    setFailedAnalysis([]);
-    try {
-      const base = replacing ? freshDraft(previous, demo) : previous;
-      const selected = demo ? await loadDemoPhotos(controller.signal) : files;
-      const imported = await importPhotos(
-        selected,
-        base.photos.length,
-        controller.signal,
-      );
-      if (
-        controller.signal.aborted ||
-        currentDraft.current.draftId !== previous.draftId
-      )
-        return;
-      setProblems(imported.problems);
-      if (demo) {
-        const replay = replayDemo(
-          imported.photos.map((photo) => photo.sha256),
-          imported.photos.map((photo) => photo.id),
-        );
-        if (!replay) throw new Error("Sample integrity check failed");
-        const next = applySuggestions(
-          { ...base, photos: imported.photos },
-          base.revision,
-          replay,
-          "sample",
-        );
-        await replaceCurrentDraft(previous, next, controller.signal, true);
-        window.requestAnimationFrame(() => workspaceHeading.current?.focus());
-      } else if (imported.photos.length) {
-        if (replacing) {
-          await replaceCurrentDraft(
-            previous,
-            { ...base, photos: imported.photos },
-            controller.signal,
-          );
-        } else {
-          change((latest) => ({
-            ...latest,
-            photos: [...latest.photos, ...imported.photos],
-            revision: latest.revision + 1,
-          }));
-        }
-        window.requestAnimationFrame(() => workspaceHeading.current?.focus());
-      }
-    } catch {
-      if (!controller.signal.aborted)
-        setNotice(demo ? "sampleError" : "fileRead");
-    } finally {
-      if (run.current === controller) {
-        setWorking(false);
-        setReplacingPhotos(false);
-        run.current = null;
-      }
-    }
+  const photoEditor = { read: () => currentDraft.current, change };
+  function pickPhotos(files: File[], demo: boolean) {
+    return photoWork.pickPhotos(files, demo, {
+      ...photoEditor,
+      replace: replaceCurrentDraft,
+      confirmReplacement: () => window.confirm(t("replaceLocalDraft")),
+      focus: () =>
+        window.requestAnimationFrame(() => workspaceHeading.current?.focus()),
+    });
   }
 
   async function replaceCurrentDraft(
@@ -264,123 +169,16 @@ export function Workspace() {
     if (allowTemporary && storageFailed && !hasDraftContent(current)) {
       workspace.updateDraft(replacement);
     } else {
-      await replaceDraft(current, replacement);
+      await workspace.transition(
+        current,
+        (checkpoint) => replaceDraft(checkpoint, replacement),
+        signal,
+      );
       signal.throwIfAborted();
-      workspace.updateDraft(replacement, true);
       void workspace.refreshArchives(replacement.portfolioSlug);
     }
     attempt.current = null;
     setPreview(null);
-  }
-
-  async function suggestProjects() {
-    if (!consented) return;
-    const source = currentDraft.current;
-    const assigned = new Set(
-      source.projects.flatMap((project) => project.photoIds),
-    );
-    const candidates = source.photos.filter(
-      (photo) =>
-        !photo.private && !photo.placementEdited && !assigned.has(photo.id),
-    );
-    if (!candidates.length) return;
-    const controller = new AbortController();
-    run.current = controller;
-    setWorking(true);
-    setNotice(null);
-    setFailedAnalysis([]);
-    const suggestions: Suggestion[] = [];
-    const failedIds = new Set<string>();
-    let incomplete = false;
-    try {
-      for (let start = 0; start < candidates.length; start += AI_MAX_BATCH) {
-        if (
-          controller.signal.aborted ||
-          source.revision !== currentDraft.current.revision
-        )
-          break;
-        const images = [];
-        for (const photo of candidates.slice(start, start + AI_MAX_BATCH)) {
-          try {
-            images.push(await aiImage(photo));
-          } catch {
-            incomplete = true;
-            failedIds.add(photo.id);
-          }
-        }
-        if (!images.length || controller.signal.aborted) continue;
-        const response = await postJson<{
-          revision: number;
-          photos: Suggestion[];
-          failedIds?: string[];
-        }>(
-          "/api/ai/draft",
-          {
-            consent: true,
-            locale: source.language,
-            images,
-            revision: source.revision,
-          },
-          controller.signal,
-        );
-        if (response.revision !== source.revision)
-          throw new Error("Mismatched suggestions");
-        incomplete ||= Boolean(response.failedIds?.length);
-        response.failedIds?.forEach((id) => failedIds.add(id));
-        suggestions.push(
-          ...response.photos.map((photo) => ({
-            ...photo,
-            groupId: photo.groupId ? start + "-" + photo.groupId : null,
-          })),
-        );
-      }
-    } catch {
-      incomplete = true;
-      const completed = new Set(suggestions.map(({ id }) => id));
-      candidates
-        .filter(({ id }) => !completed.has(id))
-        .forEach(({ id }) => failedIds.add(id));
-    } finally {
-      if (!controller.signal.aborted) {
-        if (source.revision !== currentDraft.current.revision) {
-          setNotice("stale");
-        } else {
-          if (suggestions.length)
-            change((latest) =>
-              applySuggestions(latest, source.revision, suggestions),
-            );
-          if (incomplete) setNotice("aiError");
-          setFailedAnalysis(
-            candidates
-              .filter(({ id }) => failedIds.has(id))
-              .map(({ name }) => name),
-          );
-        }
-      }
-      if (run.current === controller) {
-        setWorking(false);
-        run.current = null;
-      }
-    }
-  }
-
-  function onMove(photo: string, target: string) {
-    change((source) => {
-      if (target !== "new") return groupPhoto(source, photo, target || null);
-      const project = makeProject();
-      return groupPhoto(
-        { ...source, projects: [...source.projects, project] },
-        photo,
-        project.id,
-      );
-    });
-  }
-
-  function onPhotoAction(
-    photo: string,
-    action: "private" | "restore" | "remove",
-  ) {
-    change((source) => updatePhoto(source, photo, action));
   }
 
   function refreshAfterConflict(error: ApiError) {
@@ -408,7 +206,10 @@ export function Workspace() {
       await task(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (
+      if (error instanceof DraftSourceChanged) {
+        await workspace.reconcile();
+        setNotice("stale");
+      } else if (
         error instanceof ApiError &&
         (error.status === 409 || error.code === "OWNER_NOT_FOUND")
       ) {
@@ -445,6 +246,8 @@ export function Workspace() {
         if (await workspace.reconcile()) setNotice("retryOwner");
         return;
       }
+      if (!(await workspace.persist(true))) return;
+      signal.throwIfAborted();
       let source = currentDraft.current;
       let identity = ownerRef.current;
       if (!identity) {
@@ -536,6 +339,8 @@ export function Workspace() {
     )
       return;
     void perform(async (signal) => {
+      if (!(await workspace.persist(true))) return;
+      signal.throwIfAborted();
       const result = await submitPublication(staged, final.manifest, signal);
       if (
         signal.aborted ||
@@ -553,7 +358,6 @@ export function Workspace() {
       );
       workspace.setOwner(result);
       announceOwnerChange();
-      setQr("");
       setPreview(null);
       setNotice("published");
       attempt.current = null;
@@ -572,11 +376,13 @@ export function Workspace() {
     });
   }
 
-  function recoverPortfolio() {
+  function recoverPortfolio(recoveryCode: string) {
     void perform(async (signal) => {
+      if (!(await workspace.prepareToLeave())) return;
+      signal.throwIfAborted();
       const recovered = await postJson<OwnerState>(
         "/api/owner",
-        { action: "recover", code: recovery },
+        { action: "recover", code: recoveryCode },
         signal,
       );
       signal.throwIfAborted();
@@ -595,6 +401,8 @@ export function Workspace() {
       return;
     const source = currentDraft.current;
     void perform(async (signal) => {
+      if (remove && !(await workspace.prepareToLeave())) return;
+      signal.throwIfAborted();
       const result = await postOwnerJson<
         (OwnerState & { deletionPending?: true }) | { deleted: true }
       >(
@@ -612,7 +420,6 @@ export function Workspace() {
         return;
       if (!("deleted" in result) && result.slug !== owner.slug)
         throw new ApiError(409, "OWNER_CONTEXT_CONFLICT");
-      setQr("");
       setPreview(null);
       attempt.current = null;
       announceOwnerChange();
@@ -625,14 +432,18 @@ export function Workspace() {
     });
   }
 
-  function chooseSavedDraft(candidate: DraftState) {
+  function chooseSavedDraft(candidate: SavedDraft) {
     if (hasDraftContent(draft) && !window.confirm(t("replaceLocalDraft")))
       return;
     void perform(async (signal) => {
-      await workspace.persist();
-      signal.throwIfAborted();
-      if (owner) await associateDraft(candidate, owner.slug);
-      else await adoptLegacyDraft(candidate);
+      await workspace.transition(
+        currentDraft.current,
+        (checkpoint) =>
+          owner
+            ? associateDraft(candidate, owner.slug, checkpoint)
+            : adoptLegacyDraft(checkpoint, candidate),
+        signal,
+      );
       signal.throwIfAborted();
       const next = await workspace.readSelection(owner?.slug ?? null);
       signal.throwIfAborted();
@@ -666,14 +477,17 @@ export function Workspace() {
     }, "restoreFailed");
   }
 
-  function openSavedDraft(id: string) {
+  function openSavedDraft(candidate: SavedDraft) {
     if (hasDraftContent(draft) && !window.confirm(t("replaceLocalDraft")))
       return;
     const current = currentDraft.current;
     void perform(async (signal) => {
-      const archived = await restoreArchivedDraft(current, id);
+      await workspace.transition(
+        current,
+        (checkpoint) => restoreArchivedDraft(checkpoint, candidate),
+        signal,
+      );
       signal.throwIfAborted();
-      workspace.updateDraft(archived, true);
       void workspace.refreshArchives(draft.portfolioSlug);
       setPreview(null);
       attempt.current = null;
@@ -682,16 +496,6 @@ export function Workspace() {
     });
   }
 
-  const assigned = new Set(
-    draft.projects.flatMap((project) => project.photoIds),
-  );
-  const unassigned = draft.photos.filter((photo) => !assigned.has(photo.id));
-  const repeated = repeatedIds(draft.photos);
-  const photoActions = { onMove, onPhotoAction };
-  const publicHref = owner ? "/p/" + owner.slug : "";
-  const canSuggest =
-    unassigned.some((photo) => !photo.private && !photo.placementEdited) &&
-    !draft.demo;
   const publicManifest =
     owner?.status === "published"
       ? (workspace.publication?.manifest ?? preview?.previousPublicManifest)
@@ -707,34 +511,6 @@ export function Workspace() {
   const draftChanges = preview
     ? comparePublication(draft, publicManifest)
     : changes;
-  const previewManifest = preview?.final?.manifest ?? preview?.proposal;
-
-  async function shareLink(action: "copy" | "share" | "qr") {
-    if (!owner || owner.status !== "published") return;
-    const url = new URL(publicHref, window.location.origin).href;
-    try {
-      if (action === "copy") {
-        await navigator.clipboard.writeText(url);
-        if (sameOwnerState(owner, ownerRef.current)) setNotice("copied");
-      } else if (action === "share" && navigator.share) {
-        await navigator.share({ url });
-      } else if (action === "qr") {
-        if (qr) setQr("");
-        else {
-          const value = await (
-            await import("qrcode")
-          ).toDataURL(url, { width: 176, margin: 3 });
-          if (sameOwnerState(owner, ownerRef.current)) setQr(value);
-        }
-      }
-    } catch (error) {
-      if (
-        sameOwnerState(owner, ownerRef.current) &&
-        !(error instanceof Error && error.name === "AbortError")
-      )
-        setNotice("requestError");
-    }
-  }
 
   const getFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -744,7 +520,12 @@ export function Workspace() {
 
   return (
     <>
-      <Header locale={locale} location="workspace" onLocale={setLocale} />
+      <Header
+        locale={locale}
+        location="workspace"
+        onLocale={setLocale}
+        onNavigate={navigateAfterSave}
+      />
       <main id="main-content" className="container">
         <section className="hero">
           <div className="hero-copy">
@@ -825,7 +606,7 @@ export function Workspace() {
               <button
                 type="button"
                 className="button secondary small"
-                disabled={working || saving}
+                disabled={!ready || working || saving}
                 onClick={() => {
                   if (!window.confirm(t("clearNote"))) return;
                   const source = currentDraft.current;
@@ -835,8 +616,7 @@ export function Workspace() {
                       freshDraft(source),
                       signal,
                     );
-                    setProblems([]);
-                    setFailedAnalysis([]);
+                    resetPhotoWork();
                   });
                 }}
               >
@@ -844,11 +624,22 @@ export function Workspace() {
               </button>
             )}
           </div>
-          {storageFailed && (
-            <p className="error-text" role="alert">
-              {t("storageError")}
-            </p>
-          )}
+          <LocalDraftStatus
+            ready={hydrated}
+            status={workspace.status}
+            conflict={workspace.conflict}
+            t={t}
+            retry={() => void workspace.reconcile()}
+            resolve={async (restore) => {
+              if (!hydrated) return;
+              if (await workspace.resolveConflict(restore)) {
+                await workspace.reconcile();
+                window.requestAnimationFrame(() =>
+                  workspaceHeading.current?.focus(),
+                );
+              }
+            }}
+          />
           <div className="announcements" role="status" aria-live="polite">
             {working
               ? t("working")
@@ -856,7 +647,7 @@ export function Workspace() {
                 ? t("ownerWorking")
                 : notice
                   ? t(notice)
-                  : !ready
+                  : !hydrated
                     ? t("draftLoad")
                     : null}
           </div>
@@ -864,7 +655,7 @@ export function Workspace() {
             <button
               type="button"
               className="button secondary small"
-              onClick={() => run.current?.abort()}
+              onClick={photoWork.cancel}
             >
               {t("cancel")}
             </button>
@@ -907,527 +698,75 @@ export function Workspace() {
           )}
           {ready && (draft.photos.length > 0 || draft.projects.length > 0) && (
             <fieldset
-              disabled={saving || replacingPhotos}
+              disabled={saving || replacingPhotos || leaving}
+              aria-busy={saving || replacingPhotos || leaving}
               className="workspace-fields"
             >
-              {canSuggest && (
-                <div className="suggestion-bar">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={consented}
-                      disabled={working}
-                      onChange={(event) => setConsented(event.target.checked)}
-                    />
-                    {t("aiConsent")}
-                  </label>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    disabled={!consented || working}
-                    onClick={() => void suggestProjects()}
-                  >
-                    {t("aiAction")}
-                  </button>
-                </div>
-              )}
-              {draft.analysis === "live" && (
-                <p className="muted">{t("liveSuggestions")}</p>
-              )}
-              {!draft.analysis && !draft.demo && (
-                <p className="muted">{t("manualDraft")}</p>
-              )}
-              {unassigned.length > 0 && (
-                <section className="work-section">
-                  <h3>{t("other")}</h3>
-                  <div className="photo-grid">
-                    {unassigned.map((photo) => (
-                      <PhotoTile
-                        key={photo.id}
-                        locale={locale}
-                        photo={photo}
-                        isDuplicate={repeated.has(photo.id)}
-                        projects={draft.projects}
-                        {...photoActions}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-              <section className="work-section">
-                <div className="section-heading">
-                  <div>
-                    <h2>{t("projects")}</h2>
-                    <p className="muted">{t("groupingTip")}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() =>
-                      change((source) => ({
-                        ...source,
-                        revision: source.revision + 1,
-                        projects: [...source.projects, makeProject()],
-                      }))
-                    }
-                  >
-                    {t("addProject")}
-                  </button>
-                </div>
-                {draft.projects.length === 0 && (
-                  <p className="empty">{t("emptyProjects")}</p>
-                )}
-                {draft.projects.map((project) => (
-                  <ProjectEditor
-                    key={project.id}
-                    locale={locale}
-                    contentLanguage={draft.language}
-                    demo={draft.analysis === "sample"}
-                    project={project}
-                    projects={draft.projects}
-                    photos={project.photoIds
-                      .map((id) =>
-                        draft.photos.find((photo) => photo.id === id),
-                      )
-                      .filter((photo): photo is DraftPhoto => Boolean(photo))}
-                    repeated={repeated}
-                    {...photoActions}
-                    onEdit={(id, value) =>
-                      change((source) => editProject(source, id, value))
-                    }
-                    onApprove={(id) =>
-                      change((source) => markApproved(source, id))
-                    }
-                    onRemove={(id) =>
-                      change((source) => removeProject(source, id))
-                    }
-                    onCombine={(source, target) =>
-                      change((value) => combineProjects(value, source, target))
-                    }
-                    onSplit={(ids) =>
-                      change((source) => splitProject(source, ids))
-                    }
-                  />
-                ))}
-              </section>
-              <section className="work-section">
-                <h2>{t("preview")}</h2>
-                <div className="form-grid">
-                  {(["displayName", "serviceArea", "contact"] as const)
-                    .filter((field) => !draft.demo || field !== "contact")
-                    .map((field) => (
-                      <label
-                        key={field}
-                        className={field === "contact" ? "wide" : undefined}
-                      >
-                        {t(field)}
-                        <input
-                          value={draft.profile[field]}
-                          lang={draft.language}
-                          maxLength={
-                            { contact: 24, displayName: 80, serviceArea: 100 }[
-                              field
-                            ]
-                          }
-                          type={field === "contact" ? "tel" : "text"}
-                          onChange={(event) => {
-                            const value = event.currentTarget.value;
-                            change((source) => ({
-                              ...source,
-                              profile: { ...source.profile, [field]: value },
-                              revision: source.revision + 1,
-                            }));
-                          }}
-                        />
-                      </label>
-                    ))}
-                  <label>
-                    {t("contentLanguage")}
-                    <select
-                      value={draft.language}
-                      onChange={(event) => {
-                        const language = event.target.value as Locale;
-                        change((source) => ({
-                          ...source,
-                          language,
-                          revision: source.revision + 1,
-                        }));
-                      }}
-                    >
-                      {LOCALES.map((option) => (
-                        <option key={option} lang={option} value={option}>
-                          {localeName[option]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                {!preview && (
-                  <button
-                    ref={reviewButton}
-                    type="button"
-                    className="button primary"
-                    disabled={working || owner?.status === "deleting"}
-                    onClick={() => {
-                      const manifest = makeManifest(draft);
-                      if (manifest) {
-                        setNotice(null);
-                        setPreview({ proposal: manifest });
-                      } else {
-                        setNotice("previewError");
-                      }
-                    }}
-                  >
-                    {t("preview")}
-                  </button>
-                )}
-                {preview && previewManifest && (
-                  <section
-                    className="publish-preview"
-                    aria-labelledby="preview-title"
-                  >
-                    <div className="section-heading">
-                      <h3 id="preview-title" ref={previewHeading} tabIndex={-1}>
-                        {t(
-                          preview.final ? "finalPreviewLabel" : "previewLabel",
-                        )}
-                      </h3>
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() => {
-                          setPreview(null);
-                          window.requestAnimationFrame(() =>
-                            reviewButton.current?.focus(),
-                          );
-                        }}
-                      >
-                        {t("edit")}
-                      </button>
-                    </div>
-                    {preview.final?.changed && (
-                      <div className="warning-text" role="status">
-                        {preview.final.photoCountChanged && (
-                          <p>{t("combinedFinalPhotos")}</p>
-                        )}
-                        {preview.final.collapsedProjectIds.length > 0 && (
-                          <p>
-                            {t("collapsedComparison")}{" "}
-                            {previewManifest.projects
-                              .filter(({ id }) =>
-                                preview.final?.collapsedProjectIds.includes(id),
-                              )
-                              .map(({ title }) => title)
-                              .join(", ")}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {!changes.comparisonAvailable &&
-                      owner?.status === "published" && (
-                        <p className="warning-text">
-                          {t("comparisonUnavailable")}
-                        </p>
-                      )}
-                    {(changes.removedProjects.length > 0 ||
-                      changes.removedPhotos.length > 0 ||
-                      changes.contactChanged) && (
-                      <div className="warning-text">
-                        <h4>{t("publicationOmissions")}</h4>
-                        <ul>
-                          {changes.removedProjects.map(({ id, title }) => (
-                            <li key={id}>
-                              {t("omittedProject")}{" "}
-                              <span lang={publicManifest?.language}>
-                                {title}
-                              </span>
-                            </li>
-                          ))}
-                          {changes.removedPhotos.map(
-                            ({ projectId, title, assetIds }) => (
-                              <li key={projectId + "-photos"}>
-                                {assetIds.length} {t("omittedPhotos")}{" "}
-                                <span lang={publicManifest?.language}>
-                                  {title}
-                                </span>
-                              </li>
-                            ),
-                          )}
-                          {changes.contactChanged && (
-                            <li>{t("changedContact")}</li>
-                          )}
-                        </ul>
-                      </div>
-                    )}
-                    <PortfolioView
-                      {...previewManifest}
-                      demo={Boolean(previewManifest.demo)}
-                      preview
-                      imageUrl={(id) =>
-                        draft.photos.find(
-                          (photo) =>
-                            photo.id ===
-                            (preview.final?.previewAssetIds.get(id) ?? id),
-                        )?.preview ?? ""
-                      }
-                    />
-                    <p>{t(preview.final ? "publishNote" : "stagePrivately")}</p>
-                    {(notice === "requestError" || notice === "retryOwner") && (
-                      <p className="error-text">{t(notice)}</p>
-                    )}
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="button primary"
-                        disabled={working}
-                        onClick={
-                          preview.final?.collapsedProjectIds.length
-                            ? resumeProjectReview
-                            : preview.final
-                              ? publishPortfolio
-                              : prepareFinalPreview
-                        }
-                      >
-                        {t(
-                          preview.final?.collapsedProjectIds.length
-                            ? "reviewAffected"
-                            : preview.final
-                              ? "publish"
-                              : "preparePreview",
-                        )}
-                      </button>
-                    </div>
-                  </section>
-                )}
-              </section>
+              <DraftEditor
+                key={draft.draftId}
+                draft={draft}
+                locale={locale}
+                change={change}
+                working={working}
+                consented={photoWork.hasConsent(draft)}
+                setConsent={(allowed) =>
+                  photoWork.setConsent(allowed, currentDraft.current)
+                }
+                suggestProjects={() =>
+                  void photoWork.suggestProjects({
+                    ...photoEditor,
+                    readOwner: () => ownerRef.current,
+                    verifyCheckpoint: () => workspace.persist(true),
+                  })
+                }
+              />
+              <PublicationReview
+                key={draft.draftId + "-review"}
+                draft={draft}
+                locale={locale}
+                owner={owner}
+                preview={preview}
+                changes={changes}
+                publicManifest={publicManifest}
+                working={working}
+                notice={notice}
+                change={change}
+                openPreview={(proposal) => {
+                  setNotice(null);
+                  setPreview({ proposal });
+                }}
+                closePreview={() => setPreview(null)}
+                resumeProjectReview={resumeProjectReview}
+                publishPortfolio={publishPortfolio}
+                prepareFinalPreview={prepareFinalPreview}
+                reviewButton={reviewButton}
+                previewHeading={previewHeading}
+              />
             </fieldset>
           )}
-          <section className="work-section owner-panel">
-            <h2 tabIndex={-1} ref={ownerHeading}>
-              {t("manage")}
-            </h2>
-            {ready && code && code.slug === owner?.slug && (
-              <div className="recovery-code">
-                <p>{t("codeNote")}</p>
-                <code>{code.value}</code>
-                <button
-                  type="button"
-                  className="button secondary small"
-                  onClick={() => setCode(null)}
-                >
-                  {t("codeDone")}
-                </button>
-              </div>
-            )}
-            {ready && (
-              <p className="muted">
-                {t("publicStatus")} ·{" "}
-                {t(
-                  workspace.sessionVerified
-                    ? (owner?.status ?? "notPublished")
-                    : "statusUnavailable",
-                )}
-              </p>
-            )}
-            {ready && !workspace.sessionVerified && (
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => void workspace.reconcile()}
-              >
-                {t("refreshOwner")}
-              </button>
-            )}
-            {ready && workspace.sessionVerified && owner && (
-              <div>
-                {owner.status === "published" && (
-                  <>
-                    <div className="row">
-                      <a href={publicHref} className="button primary">
-                        {t("open")}
-                      </a>
-                      <button
-                        type="button"
-                        className="button secondary"
-                        onClick={() => void shareLink("copy")}
-                      >
-                        {t("copy")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button secondary"
-                        onClick={() => void shareLink("qr")}
-                      >
-                        {t(qr ? "hideQr" : "qr")}
-                      </button>
-                      {ready && typeof navigator.share === "function" && (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          onClick={() => void shareLink("share")}
-                        >
-                          {t("share")}
-                        </button>
-                      )}
-                    </div>
-                    {qr && (
-                      <Image
-                        src={qr}
-                        alt={t("qr")}
-                        width={176}
-                        height={176}
-                        unoptimized
-                      />
-                    )}
-                  </>
-                )}
-                <div className="row owner-actions">
-                  {draft.photos.length > 0 && (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => workspaceHeading.current?.focus()}
-                    >
-                      {t("edit")}
-                    </button>
-                  )}
-                  {owner.status === "published" && (
-                    <button
-                      type="button"
-                      className="link-button"
-                      disabled={saving}
-                      onClick={() => removeFromView(false)}
-                    >
-                      {t("withdraw")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="link-button"
-                    disabled={saving}
-                    onClick={() => removeFromView(true)}
-                  >
-                    {t(owner.status === "deleting" ? "retryDelete" : "delete")}
-                  </button>
-                </div>
-                {owner.status !== "deleting" && owner.version > 0 && (
-                  <div className="recover-form">
-                    <p className="muted">{t("restoreAvailable")}</p>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={saving || working}
-                      onClick={restoreEditableDraft}
-                    >
-                      {t("restoreLatest")}
-                    </button>
-                  </div>
-                )}
-                {owner.status !== "deleting" && (
-                  <OwnerHistory
-                    key={owner.slug + owner.stateRevision}
-                    locale={locale}
-                    owner={owner}
-                    onConflict={refreshAfterConflict}
-                  />
-                )}
-              </div>
-            )}
-            {ready && (workspace.unbound || workspace.legacy) && (
-              <div className="recover-form">
-                <p className="muted">{t("separateDraft")}</p>
-                <div className="row">
-                  {workspace.unbound && owner && (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={
-                        saving ||
-                        working ||
-                        !workspace.sessionVerified ||
-                        owner.status === "deleting"
-                      }
-                      onClick={() =>
-                        workspace.unbound && chooseSavedDraft(workspace.unbound)
-                      }
-                    >
-                      {t("useUnbound")}
-                    </button>
-                  )}
-                  {workspace.legacy && (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={
-                        saving ||
-                        working ||
-                        !workspace.sessionVerified ||
-                        owner?.status === "deleting"
-                      }
-                      onClick={() =>
-                        workspace.legacy && chooseSavedDraft(workspace.legacy)
-                      }
-                    >
-                      {t("useLegacy")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            {ready && workspace.archives.length > 0 && (
-              <details className="owner-draft-archive recover-panel">
-                <summary>{t("archivedDrafts")}</summary>
-                <ul>
-                  {workspace.archives.map((saved, index) => (
-                    <li key={saved.draftId}>
-                      <button
-                        type="button"
-                        className="link-button"
-                        disabled={saving || working}
-                        onClick={() => openSavedDraft(saved.draftId)}
-                      >
-                        {t("openArchivedDraft")} {index + 1} ·{" "}
-                        <span lang={saved.language}>
-                          {saved.profile.displayName ||
-                            saved.projects[0]?.title ||
-                            t("draft")}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <details className="recover-form">
-              <summary>{t("recover")}</summary>
-              <p className="muted">{t("recoverAccessNote")}</p>
-              <form
-                className="row"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void recoverPortfolio();
-                }}
-              >
-                <label>
-                  {t("codeLabel")}
-                  <input
-                    value={recovery}
-                    type="password"
-                    autoComplete="off"
-                    maxLength={80}
-                    required
-                    onChange={(event) => setRecovery(event.target.value)}
-                  />
-                </label>
-                <button
-                  className="button secondary"
-                  disabled={!ready || saving}
-                >
-                  {t("recover")}
-                </button>
-              </form>
-            </details>
-          </section>
+          <OwnerManagement
+            workspace={workspace}
+            ownerHeading={ownerHeading}
+            locale={locale}
+            code={code}
+            hideCode={() => setCode(null)}
+            focusEditor={() => workspaceHeading.current?.focus()}
+            working={working}
+            saving={saving}
+            removeFromView={removeFromView}
+            restoreEditableDraft={restoreEditableDraft}
+            refreshAfterConflict={refreshAfterConflict}
+            chooseSavedDraft={chooseSavedDraft}
+            openSavedDraft={openSavedDraft}
+            recovery={recovery}
+            setRecovery={setRecovery}
+            recoverPortfolio={recoverPortfolio}
+            isCurrent={(candidate) =>
+              sameOwnerState(candidate, ownerRef.current)
+            }
+            notify={setNotice}
+            onNavigate={navigateAfterSave}
+          />
         </div>
       </main>
     </>

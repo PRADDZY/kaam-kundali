@@ -34,6 +34,7 @@ export function PortfolioView({
   const t = (key: Parameters<typeof textFor>[1]) => textFor(language, key);
   const counts = publicCounts({ projects });
   const Title = preview ? "h2" : "h1";
+  const ProjectTitle = preview ? "h3" : "h2";
   return (
     <div className="portfolio-view" lang={language}>
       <header className="portfolio-mast">
@@ -84,7 +85,7 @@ export function PortfolioView({
                 <p className="category-name">
                   {categoryText(language, project.category)}
                 </p>
-                <h3>{project.title}</h3>
+                <ProjectTitle>{project.title}</ProjectTitle>
                 <p>{project.description}</p>
                 <p className="contribution">
                   {roleText(language, project.role)}
@@ -106,30 +107,32 @@ export function PortfolioView({
               </div>
               {pair && (
                 <div className="portfolio-gallery before-after">
-                  {[
-                    ["before", pair.before],
-                    ["after", pair.after],
-                  ].map(([label, asset]) => (
+                  {(
+                    [
+                      ["before", pair.before],
+                      ["after", pair.after],
+                    ] as const
+                  ).map(([label, asset]) => (
                     <figure key={asset}>
                       {/* Use the authorized media route directly so transformed copies cannot outlive withdrawal. */}
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={imageUrl(asset)}
-                        alt={project.title}
+                        alt={`${project.title} — ${t(label)}`}
                         loading="lazy"
                       />
-                      <figcaption>{t(label as "before" | "after")}</figcaption>
+                      <figcaption>{t(label)}</figcaption>
                     </figure>
                   ))}
                 </div>
               )}
               {gallery.length > 0 && (
                 <div className="portfolio-gallery">
-                  {gallery.map((asset) => (
+                  {gallery.map((asset, index) => (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={imageUrl(asset)}
-                      alt={project.title}
+                      alt={`${project.title} — ${t("galleryPhoto")} ${(index + 1).toLocaleString(language)}`}
                       loading="lazy"
                       key={asset}
                     />

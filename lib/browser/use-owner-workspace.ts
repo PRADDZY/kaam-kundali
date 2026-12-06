@@ -4,27 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getActiveOwner,
   getPublication,
-  preferredLocale,
   type OwnerState,
   type PublicationSummary,
 } from "./api";
-import { createDraft, type DraftState } from "./draft";
+import type { DraftState } from "./draft";
+import { onDraftUpgradeReady } from "./draft-database";
+import { useLocalEditor } from "./use-local-editor";
 import {
   associateDraft,
-  hasDraftContent,
   listArchivedDrafts,
-  reconcileDraft,
-  saveDraft,
+  type SavedDraft,
 } from "./local-draft";
 
 const sessionSignal = "kaam-kundali-owner-context";
-
-type DraftSelection = {
-  draft: DraftState;
-  hasSavedDraft: boolean;
-  unbound?: DraftState;
-  legacy?: DraftState;
-};
+const autosaveDelayMs = 240;
 
 export function sameOwnerState(
   left: OwnerState | null,
@@ -46,73 +39,41 @@ export function announceOwnerChange() {
 }
 
 export function useOwnerWorkspace(invalidateWork: () => void) {
-  const [selection, setSelection] = useState<DraftSelection>(() => ({
-    draft: createDraft(),
-    hasSavedDraft: false,
-  }));
-  const draftRef = useRef(selection.draft);
+  const editor = useLocalEditor(invalidateWork);
+  const {
+    applySelection,
+    readSelection,
+    reportFailure,
+    persist,
+    drainPending,
+    transition,
+  } = editor;
   const [owner, setOwnerState] = useState<OwnerState | null>(null);
   const ownerRef = useRef<OwnerState | null>(null);
   const [ready, setReady] = useState(false);
   const [sessionVerified, setSessionVerified] = useState(false);
-  const [storageFailed, setStorageFailed] = useState(false);
   const [summary, setSummary] = useState<
     PublicationSummary & { slug: string }
   >();
-  const [archives, setArchives] = useState<DraftState[]>([]);
+  const [archives, setArchives] = useState<SavedDraft[]>([]);
   const reconciling = useRef<AbortController | null>(null);
-  const dirty = useRef(false);
-  const unsaved = useRef(new Map<string | null, DraftState>());
 
   const setOwner = useCallback((state: OwnerState | null) => {
     ownerRef.current = state;
     setOwnerState(state);
   }, []);
 
-  const persist = useCallback(async () => {
-    if (!dirty.current) return;
-    const draft = draftRef.current;
-    try {
-      await saveDraft(draft);
-      unsaved.current.delete(draft.portfolioSlug);
-      if (draftRef.current === draft) dirty.current = false;
-    } catch {
-      unsaved.current.set(draft.portfolioSlug, draft);
-      setStorageFailed(true);
-    }
-  }, []);
-
-  const applySelection = useCallback((next: DraftSelection) => {
-    const cached = unsaved.current.get(next.draft.portfolioSlug);
-    dirty.current = Boolean(cached);
-    draftRef.current = cached ?? next.draft;
-    setSelection({
-      ...next,
-      draft: draftRef.current,
-      hasSavedDraft: next.hasSavedDraft || Boolean(cached),
-    });
-  }, []);
-
-  const readSelection = useCallback(async (slug: string | null) => {
-    try {
-      return await reconcileDraft(slug, preferredLocale());
-    } catch {
-      setStorageFailed(true);
-      return {
-        draft: createDraft(slug, preferredLocale()),
-        hasSavedDraft: false,
-      };
-    }
-  }, []);
-
-  const refreshArchives = useCallback(async (slug: string | null) => {
-    try {
-      const items = await listArchivedDrafts(slug);
-      if ((ownerRef.current?.slug ?? null) === slug) setArchives(items);
-    } catch {
-      setStorageFailed(true);
-    }
-  }, []);
+  const refreshArchives = useCallback(
+    async (slug: string | null) => {
+      try {
+        const items = await listArchivedDrafts(slug);
+        if ((ownerRef.current?.slug ?? null) === slug) setArchives(items);
+      } catch (error) {
+        reportFailure(error);
+      }
+    },
+    [reportFailure],
+  );
 
   const reconcile = useCallback(
     async (selected?: OwnerState | null, expectedSlug?: string) => {
@@ -123,7 +84,7 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
       invalidateWork();
       setReady(false);
       try {
-        await persist();
+        await drainPending();
         const state =
           selected === undefined
             ? await getActiveOwner(signal, expectedSlug)
@@ -139,7 +100,7 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
       } catch {
         if (signal.aborted) return false;
         setSessionVerified(false);
-        if (!ownerRef.current && !dirty.current) {
+        if (!ownerRef.current) {
           const choice = await readSelection(null);
           if (!signal.aborted) applySelection(choice);
         }
@@ -151,7 +112,7 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
     [
       applySelection,
       invalidateWork,
-      persist,
+      drainPending,
       readSelection,
       refreshArchives,
       setOwner,
@@ -166,12 +127,19 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
     const sessionChanged = (event: StorageEvent) => {
       if (event.key === sessionSignal) void reconcile();
     };
+    const unsubscribeUpgrade = onDraftUpgradeReady(() => void reconcile());
     const flush = () => void persist();
+    const visibilityChanged = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("storage", sessionChanged);
     window.addEventListener("pagehide", flush);
     return () => {
       active = false;
+      unsubscribeUpgrade();
       reconciling.current?.abort();
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("storage", sessionChanged);
       window.removeEventListener("pagehide", flush);
       flush();
@@ -180,9 +148,9 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
 
   useEffect(() => {
     if (!ready) return;
-    const timer = window.setTimeout(() => void persist(), 240);
+    const timer = window.setTimeout(() => void persist(), autosaveDelayMs);
     return () => window.clearTimeout(timer);
-  }, [persist, ready, selection.draft]);
+  }, [persist, ready, editor.draft]);
 
   useEffect(() => {
     if (!owner || owner.status === "deleting") return;
@@ -199,43 +167,30 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
     return () => controller.abort();
   }, [owner]);
 
-  function updateDraft(draft: DraftState, persisted = false) {
-    draftRef.current = draft;
-    dirty.current = !persisted;
-    if (persisted) unsaved.current.delete(draft.portfolioSlug);
-    setSelection((current) => ({
-      ...current,
-      draft,
-      hasSavedDraft: hasDraftContent(draft),
-    }));
-  }
-
   async function bindNewOwner(
     state: OwnerState,
     draft: DraftState,
     signal: AbortSignal,
   ) {
-    const bound = await associateDraft(draft, state.slug);
+    const bound = await transition(
+      draft,
+      (checkpoint) => associateDraft(checkpoint, state.slug),
+      signal,
+    );
     signal.throwIfAborted();
     setOwner(state);
-    applySelection({
-      draft: bound,
-      hasSavedDraft: true,
-      legacy: selection.legacy,
-    });
     setArchives([]);
     return bound;
   }
 
   return {
-    ...selection,
+    ...editor,
     archives,
-    draftRef,
     owner,
     ownerRef,
     ready,
     sessionVerified,
-    storageFailed,
+    storageFailed: editor.status === "blocked" || editor.status === "unsaved",
     publication:
       owner &&
       owner.status !== "deleting" &&
@@ -246,12 +201,8 @@ export function useOwnerWorkspace(invalidateWork: () => void) {
         ? summary
         : undefined,
     setOwner,
-    updateDraft,
     reconcile,
-    readSelection,
-    applySelection,
     bindNewOwner,
     refreshArchives,
-    persist,
   };
 }

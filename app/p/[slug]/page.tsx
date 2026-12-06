@@ -7,6 +7,7 @@ import { publicOrigin } from "@/lib/server/runtime";
 import { readPublication } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Work portfolio | Kaam Kundali" };
 
 export default async function PortfolioPage({
   params,

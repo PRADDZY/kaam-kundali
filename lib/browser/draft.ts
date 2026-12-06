@@ -1,4 +1,5 @@
 import type { Suggestion } from "@/lib/ai/contracts";
+import { projectSchema } from "@/lib/domain/publication";
 import {
   CATEGORY_TAGS,
   type Category,
@@ -93,7 +94,7 @@ export function makeProject(id = crypto.randomUUID()): DraftProject {
   };
 }
 
-type ProjectChanges = Partial<Omit<DraftProject, "id" | "approved">>;
+export type ProjectChanges = Partial<Omit<DraftProject, "id" | "approved">>;
 
 export function photoIdentity(photo: DraftPhoto): string {
   return photo.sourceAsset
@@ -195,17 +196,38 @@ export function editProject(
   };
 }
 
-export function isReviewable(project: DraftProject, photos: DraftPhoto[]) {
-  const pairIsValid =
-    (!project.before && !project.after) || isConfirmedPair(project, photos);
-  return Boolean(
-    project.title.trim() &&
-    project.description.trim() &&
-    project.role &&
-    project.canShare &&
-    project.publicIds.length &&
-    pairIsValid,
+export type ReviewField =
+  "title" | "description" | "role" | "publicIds" | "pair" | "canShare";
+
+export function projectReviewIssues(
+  project: DraftProject,
+  photos: DraftPhoto[],
+): ReviewField[] {
+  const issues: ReviewField[] = [];
+  if (!projectSchema.shape.title.safeParse(project.title).success)
+    issues.push("title");
+  if (!projectSchema.shape.description.safeParse(project.description).success)
+    issues.push("description");
+  if (!projectSchema.shape.role.safeParse(project.role).success)
+    issues.push("role");
+  const available = new Set(
+    photos
+      .filter((photo) => !photo.private && project.photoIds.includes(photo.id))
+      .map((photo) => photo.id),
   );
+  if (
+    !project.publicIds.length ||
+    project.publicIds.some((id) => !available.has(id))
+  )
+    issues.push("publicIds");
+  if ((project.before || project.after) && !isConfirmedPair(project, photos))
+    issues.push("pair");
+  if (!project.canShare) issues.push("canShare");
+  return issues;
+}
+
+export function isReviewable(project: DraftProject, photos: DraftPhoto[]) {
+  return projectReviewIssues(project, photos).length === 0;
 }
 
 export function isConfirmedPair(project: DraftProject, photos: DraftPhoto[]) {
@@ -332,9 +354,26 @@ export function combineProjects(
 
 export function splitProject(
   draft: DraftState,
-  photoIds: string[],
+  sourceId: string,
+  photoIds: readonly string[],
 ): DraftState {
-  if (!photoIds.length) return draft;
+  const source = draft.projects.find((item) => item.id === sourceId);
+  if (!source || !photoIds.length) return draft;
+  const selected = new Set(photoIds);
+  const members = new Set(
+    draft.photos
+      .filter((photo) => !photo.private && source.photoIds.includes(photo.id))
+      .map((photo) => photo.id),
+  );
+  if (
+    selected.size !== photoIds.length ||
+    selected.size >= members.size ||
+    photoIds.some((id) => !members.has(id)) ||
+    draft.projects.some(
+      (item) => item !== source && item.photoIds.some((id) => selected.has(id)),
+    )
+  )
+    return draft;
   const project = makeProject();
   const next = {
     ...draft,

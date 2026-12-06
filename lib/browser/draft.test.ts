@@ -7,6 +7,7 @@ import {
   isReviewable,
   makeProject,
   markApproved,
+  projectReviewIssues,
   splitProject,
   updatePhoto,
   type DraftPhoto,
@@ -72,6 +73,122 @@ describe("draft approvals and suggestions", () => {
   });
 });
 
+describe("project review feedback", () => {
+  it("retains all outstanding field errors as individual corrections are made", () => {
+    const project = makeProject();
+    expect(projectReviewIssues(project, [])).toEqual([
+      "title",
+      "description",
+      "role",
+      "publicIds",
+      "canShare",
+    ]);
+    const partial = {
+      ...project,
+      title: "Work",
+      photoIds: [photo.id],
+      publicIds: [photo.id],
+    };
+    expect(projectReviewIssues(partial, [photo])).toEqual([
+      "description",
+      "role",
+      "canShare",
+    ]);
+    expect(
+      projectReviewIssues(partial, [{ ...photo, private: true }]),
+    ).toContain("publicIds");
+    expect(
+      projectReviewIssues({ ...partial, photoIds: [] }, [photo]),
+    ).toContain("publicIds");
+    expect(
+      projectReviewIssues({ ...partial, before: photo.id }, [photo]),
+    ).toContain("pair");
+    expect(
+      projectReviewIssues(
+        { ...partial, title: "x".repeat(101), description: "x".repeat(561) },
+        [photo],
+      ),
+    ).toEqual(["title", "description", "role", "canShare"]);
+  });
+});
+
+describe("split project membership", () => {
+  function splitFixture() {
+    const draft = reviewedDraft();
+    const source = draft.projects[0];
+    const extras = ["second", "third", "outside", "hidden"].map((id) => ({
+      ...photo,
+      id,
+      sha256: id,
+      private: id === "hidden",
+    }));
+    return {
+      ...draft,
+      photos: [...draft.photos, ...extras],
+      projects: [
+        { ...source, photoIds: [photo.id, "second", "third"] },
+        { ...makeProject("other"), photoIds: ["outside"] },
+      ],
+    };
+  }
+
+  it.each(
+    [
+      [],
+      ["missing"],
+      ["hidden"],
+      ["outside"],
+      [photo.id, "outside"],
+      ["second", "second"],
+      [photo.id, "second", "third"],
+    ].map((ids) => ({ ids })),
+  )(
+    "leaves the entire draft alone for an invalid selection $ids",
+    ({ ids }) => {
+      const draft = splitFixture();
+      expect(splitProject(draft, draft.projects[0].id, ids)).toBe(draft);
+      expect(splitProject(draft, "missing-project", ids)).toBe(draft);
+    },
+  );
+
+  it("moves exactly the selected members into an unapproved, private project", () => {
+    const draft = splitFixture();
+    const next = splitProject(draft, draft.projects[0].id, [photo.id, "third"]);
+    expect(next.projects).toHaveLength(3);
+    expect(next.projects[0]).toMatchObject({
+      photoIds: ["second"],
+      publicIds: [],
+      approved: false,
+    });
+    expect(next.projects[1]).toEqual(draft.projects[1]);
+    expect(next.projects[2]).toMatchObject({
+      photoIds: [photo.id, "third"],
+      publicIds: [],
+      approved: false,
+      canShare: false,
+    });
+    expect(
+      next.photos
+        .filter((item) => [photo.id, "third"].includes(item.id))
+        .every((item) => item.placementEdited),
+    ).toBe(true);
+  });
+
+  it.each(["private", "remove", "move"] as const)(
+    "abandons a stale split after a member leaves through %s",
+    (action) => {
+      const draft = splitFixture();
+      const changed =
+        action === "move"
+          ? groupPhoto(draft, "second", "other")
+          : updatePhoto(draft, "second", action);
+      expect(
+        splitProject(changed, draft.projects[0].id, [photo.id, "second"]),
+      ).toBe(changed);
+    },
+  );
+});
+
 describe("comparison review", () => {
   function withPair(duplicate = false) {
     const draft = reviewedDraft();
@@ -115,7 +232,7 @@ describe("comparison review", () => {
           : action === "move"
             ? groupPhoto(draft, "after", null)
             : action === "split"
-              ? splitProject(draft, ["after"])
+              ? splitProject(draft, id, ["after"])
               : updatePhoto(draft, "after", action);
       const project = edited.projects.find((item) => item.id === id)!;
       expect(project).toMatchObject({

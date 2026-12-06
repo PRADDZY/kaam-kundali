@@ -1,10 +1,20 @@
-import type { Category, ContributionRole, Locale } from "@/lib/domain/catalog";
+import type {
+  Category,
+  ContributionRole,
+  Locale,
+  TradeTag,
+} from "@/lib/domain/catalog";
+
+type Translations = readonly [en: string, mr: string, hi: string];
 
 const copy = {
   skip: ["Skip to content", "मुख्य मजकुराकडे जा", "मुख्य सामग्री पर जाएँ"],
   build: ["Build a portfolio", "पोर्टफोलिओ तयार करा", "पोर्टफोलियो बनाएँ"],
   find: ["Find examples", "कामाची उदाहरणे शोधा", "काम के उदाहरण खोजें"],
   locale: ["Language", "भाषा", "भाषा"],
+  mainNav: ["Main", "मुख्य नेव्हिगेशन", "मुख्य नेविगेशन"],
+  resultCount: ["Matching examples", "जुळणारी उदाहरणे", "मिलते-जुलते उदाहरण"],
+  galleryPhoto: ["Photo", "फोटो", "तस्वीर"],
   headline: [
     "Make your work easier to find.",
     "तुमचे काम लोकांपर्यंत पोहोचवा.",
@@ -182,10 +192,30 @@ const copy = {
     "मुझे चुनी हुई तस्वीरें शेयर करने की अनुमति है।",
   ],
   approve: ["Approve project", "प्रकल्प मंजूर करा", "प्रोजेक्ट स्वीकृत करें"],
-  reviewError: [
-    "Enter a title and description, choose your contribution and a public photo, then confirm permission to share.",
-    "नाव व वर्णन द्या, योगदान व सार्वजनिक फोटो निवडा आणि शेअर करण्याची परवानगी असल्याचे मान्य करा.",
-    "शीर्षक व विवरण दें, योगदान व सार्वजनिक तस्वीर चुनें और शेयर करने की अनुमति की पुष्टि करें।",
+  titleRequired: [
+    "Enter a project title of up to 100 characters.",
+    "प्रकल्पाचे नाव १०० अक्षरांपर्यंत लिहा.",
+    "प्रोजेक्ट का शीर्षक 100 अक्षरों तक लिखें।",
+  ],
+  descriptionRequired: [
+    "Describe the work in up to 560 characters.",
+    "केलेल्या कामाचे वर्णन ५६० अक्षरांपर्यंत लिहा.",
+    "किए गए काम का विवरण 560 अक्षरों तक लिखें।",
+  ],
+  roleRequired: [
+    "Choose your contribution.",
+    "या कामातील तुमचे योगदान निवडा.",
+    "इस काम में अपना योगदान चुनें।",
+  ],
+  publicPhotoRequired: [
+    "Choose a photo from this project to share.",
+    "शेअर करण्यासाठी या प्रकल्पातील एक फोटो निवडा.",
+    "शेयर करने के लिए इस प्रोजेक्ट की एक तस्वीर चुनें।",
+  ],
+  permissionRequired: [
+    "Confirm you have permission to share these photos.",
+    "हे फोटो शेअर करण्याची परवानगी असल्याचे मान्य करा.",
+    "पुष्टि करें कि आपको ये तस्वीरें शेयर करने की अनुमति है।",
   ],
   displayName: ["Display name", "दाखवायचे नाव", "दिखाया जाने वाला नाम"],
   serviceArea: ["Broad service area", "कामाचा परिसर", "सेवा का क्षेत्र"],
@@ -210,6 +240,26 @@ const copy = {
     "Approved examples and your chosen contact will be visible to visitors. Examples can appear in search.",
     "मंजूर उदाहरणे आणि निवडलेला संपर्क अभ्यागतांना दिसतील. उदाहरणे शोधात दिसू शकतात.",
     "स्वीकृत उदाहरण और चुना संपर्क आगंतुकों को दिखेंगे। उदाहरण खोज में आ सकते हैं।",
+  ],
+  displayNameError: [
+    "Enter a display name.",
+    "दाखवण्यासाठी नाव लिहा.",
+    "दिखाने के लिए नाम दर्ज करें।",
+  ],
+  serviceAreaError: [
+    "Enter the area where you work.",
+    "तुम्ही काम करता तो परिसर लिहा.",
+    "वह इलाका दर्ज करें जहाँ आप काम करते हैं।",
+  ],
+  contactError: [
+    "Include the country code and 8 to 15 digits, or leave this field empty.",
+    "देशाचा कोड धरून ८ ते १५ अंक लिहा किंवा हे रकाने रिकामे ठेवा.",
+    "देश कोड सहित ८ से १५ अंक दर्ज करें या यह जगह खाली छोड़ें।",
+  ],
+  reviewProjectsError: [
+    "Review your selection and approve at least one project.",
+    "निवड तपासा आणि किमान एका प्रकल्पाला मंजुरी द्या.",
+    "अपना चयन जाँचें और कम से कम एक प्रोजेक्ट स्वीकृत करें।",
   ],
   previewError: [
     "Approve at least one project and enter a display name and service area. Use a full international WhatsApp number if adding contact.",
@@ -287,6 +337,37 @@ const copy = {
     "या उपकरणावर मसुदा जतन करता आला नाही.",
     "इस उपकरण पर मसौदा सहेजा नहीं जा सका।",
   ],
+  storageBlocked: [
+    "Close older Kaam Kundali tabs, then retry saving on this device.",
+    "काम कुंडलीचे जुने टॅब बंद करा आणि या उपकरणावर पुन्हा जतन करा.",
+    "काम कुंडली के पुराने टैब बंद करें और इस डिवाइस पर फिर से सहेजें।",
+  ],
+  retryStorage: [
+    "Retry device storage",
+    "उपकरणावर पुन्हा जतन करा",
+    "डिवाइस पर फिर से सहेजें",
+  ],
+  draftSaved: [
+    "Draft saved on this device.",
+    "मसुदा या उपकरणावर जतन केला.",
+    "मसौदा इस डिवाइस पर सहेज लिया गया।",
+  ],
+  draftConflict: [
+    "Another tab changed the current draft. Your copy is preserved on this device.",
+    "दुसऱ्या टॅबमध्ये सध्याचा मसुदा बदलला. तुमची प्रत या उपकरणावर जतन केली आहे.",
+    "दूसरे टैब में मौजूदा मसौदा बदला। आपकी प्रति इस डिवाइस पर सहेज ली गई है।",
+  ],
+  preservedChanged: [
+    "This preserved copy changed in another tab. Load the current draft to review it.",
+    "जतन केलेली प्रत दुसऱ्या टॅबमध्ये बदलली. तपासण्यासाठी सध्याचा मसुदा उघडा.",
+    "सहेजी गई प्रति दूसरे टैब में बदली है। समीक्षा के लिए मौजूदा मसौदा खोलें।",
+  ],
+  openPreserved: [
+    "Open preserved copy",
+    "जतन केलेली प्रत उघडा",
+    "सहेजी गई प्रति खोलें",
+  ],
+  loadCurrent: ["Load current draft", "सध्याचा मसुदा उघडा", "मौजूदा मसौदा खोलें"],
   requestError: [
     "This action did not finish. Try again.",
     "ही कृती पूर्ण झाली नाही. पुन्हा प्रयत्न करा.",
@@ -572,7 +653,7 @@ const copy = {
     "साठवलेला मजकूर हटवण्याचा पुन्हा प्रयत्न करा",
     "संग्रहीत सामग्री हटाने की फिर कोशिश करें",
   ],
-} as const;
+} as const satisfies Record<string, Translations>;
 
 export type TextKey = keyof typeof copy;
 export const localeName = { en: "English", mr: "मराठी", hi: "हिन्दी" } as const;
@@ -592,7 +673,7 @@ const categories = {
   ],
   welding: ["Welding", "वेल्डिंग", "वेल्डिंग"],
   other: ["Other", "इतर", "अन्य"],
-} as const satisfies Record<Category, readonly [string, string, string]>;
+} as const satisfies Record<Category, Translations>;
 
 const roles = {
   "carried-out": [
@@ -606,17 +687,14 @@ const roles = {
     "मैंने टीम के साथ काम किया।",
   ],
   assisted: ["I assisted.", "मी मदत केली.", "मैंने सहायता की।"],
-} as const satisfies Record<
-  ContributionRole,
-  readonly [string, string, string]
->;
+} as const satisfies Record<ContributionRole, Translations>;
 
 export const categoryText = (locale: Locale, category: Category) =>
   categories[category][column[locale]];
 export const roleText = (locale: Locale, role: ContributionRole) =>
   roles[role][column[locale]];
 
-const tags: Record<string, readonly [string, string]> = {
+const tags = {
   pipework: ["पाइपचे काम", "पाइप का काम"],
   sink: ["सिंक", "सिंक"],
   tap: ["नळ", "नल"],
@@ -638,10 +716,13 @@ const tags: Record<string, readonly [string, string]> = {
   maintenance: ["देखभाल", "रखरखाव"],
   installation: ["बसवणे", "लगाना"],
   assembly: ["जोडणी", "जोड़ना"],
-};
+} as const satisfies Record<TradeTag, readonly [mr: string, hi: string]>;
+
+function isTradeTag(tag: string): tag is TradeTag {
+  return Object.hasOwn(tags, tag);
+}
 
 export function tagText(locale: Locale, tag: string) {
-  return locale === "en"
-    ? tag.replaceAll("-", " ")
-    : (tags[tag]?.[locale === "mr" ? 0 : 1] ?? tag);
+  if (locale === "en") return tag.replaceAll("-", " ");
+  return isTradeTag(tag) ? tags[tag][locale === "mr" ? 0 : 1] : tag;
 }

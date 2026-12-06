@@ -642,7 +642,7 @@ label:not(.button, .check) {
   overflow-wrap: anywhere;
   justify-items: start;
 }
-.portfolio-project h3 {
+.portfolio-project :is(h2, h3) {
   font: 500 clamp(1.6rem, 5vw, 2.2rem)/1.17 var(--serif);
 }
 .category-name {

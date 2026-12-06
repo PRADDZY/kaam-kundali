@@ -2,14 +2,21 @@ import Link from "next/link";
 import { LOCALES, type Locale } from "@/lib/domain/catalog";
 import { localeName, textFor } from "@/lib/browser/strings";
 
+export type WorkspaceNavigation = (
+  href: string,
+  event: { preventDefault(): void },
+) => void;
+
 export function Header({
   locale,
   location,
   onLocale,
+  onNavigate,
 }: {
   locale: Locale;
   location?: "workspace" | "examples";
   onLocale?: (locale: Locale) => void;
+  onNavigate?: WorkspaceNavigation;
 }) {
   return (
     <header className="site-header" lang={locale}>
@@ -20,10 +27,7 @@ export function Header({
         <Link className="wordmark" href="/">
           Kaam<span>Kundali</span>
         </Link>
-        <nav
-          className="main-nav"
-          aria-label={locale === "en" ? "Main" : textFor(locale, "locale")}
-        >
+        <nav className="main-nav" aria-label={textFor(locale, "mainNav")}>
           <Link
             aria-current={location === "workspace" ? "page" : undefined}
             href="/"
@@ -33,6 +37,9 @@ export function Header({
           <Link
             aria-current={location === "examples" ? "page" : undefined}
             href="/examples"
+            onNavigate={
+              onNavigate ? (event) => onNavigate("/examples", event) : undefined
+            }
           >
             {textFor(locale, "find")}
           </Link>

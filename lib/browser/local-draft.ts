@@ -1,32 +1,32 @@
 import type { Locale } from "@/lib/domain/catalog";
 import { createDraft, normalizeSavedDraft, type DraftState } from "./draft";
 
-const storeName = "drafts";
+import { transaction, requested } from "./draft-database";
+
 const legacyKey = "current";
 const migratedLegacyKey = "legacy:v2";
 const claimedLegacyKey = "legacy:claimed";
 
-type LegacyDraft = Pick<
-  DraftState,
-  "photos" | "projects" | "profile" | "revision" | "demo" | "analysis"
->;
+// A local commit is independent of the edit revision and the hosted publication version.
+export type SavedDraft = DraftState & { localGeneration: string };
+export type DraftWrite =
+  | { status: "saved"; draft: SavedDraft }
+  | { status: "conflict"; preserved: SavedDraft };
+
+export class DraftSourceChanged extends Error {}
 
 function scope(slug: string | null) {
   return slug === null ? "unbound" : `portfolio:${slug}`;
 }
-
 function activeKey(slug: string | null) {
   return `active:${scope(slug)}`;
 }
-
 function archivePrefix(slug: string | null) {
   return `archive:${scope(slug)}:`;
 }
-
 function archiveKey(draft: DraftState) {
   return archivePrefix(draft.portfolioSlug) + draft.draftId;
 }
-
 function bindingKey(draft: DraftState) {
   return `bound:${draft.draftId}`;
 }
@@ -39,52 +39,27 @@ export function hasDraftContent(draft: DraftState) {
   );
 }
 
-function requested<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
-  });
-}
-
-function openDraftDatabase(): Promise<IDBDatabase> {
-  const request = indexedDB.open("kaam-kundali-drafts", 1);
-  request.onupgradeneeded = () => request.result.createObjectStore(storeName);
-  return requested(request);
-}
-
-async function transaction<T>(
-  mode: IDBTransactionMode,
-  operation: (store: IDBObjectStore) => Promise<T>,
-): Promise<T> {
-  const database = await openDraftDatabase();
-  try {
-    const active = database.transaction(storeName, mode);
-    const finished = new Promise<void>((resolve, reject) => {
-      active.oncomplete = () => resolve();
-      active.onerror = () => reject(active.error);
-      active.onabort = () => reject(active.error);
-    });
-    try {
-      const result = await operation(active.objectStore(storeName));
-      await finished;
-      return result;
-    } catch (error) {
-      try {
-        active.abort();
-      } catch {
-        // IndexedDB may already have rolled the transaction back.
-      }
-      await finished.catch(() => {});
-      throw error;
-    }
-  } finally {
-    database.close();
-  }
+function normalizeRecord(record: SavedDraft): SavedDraft {
+  return {
+    ...normalizeSavedDraft(record),
+    localGeneration:
+      record.localGeneration ?? `v1:${record.draftId}:${record.revision}`,
+  };
 }
 
 async function getDraft(store: IDBObjectStore, key: string) {
-  const record = (await requested(store.get(key))) as DraftState | undefined;
-  return record?.schemaVersion === 2 ? normalizeSavedDraft(record) : undefined;
+  const record = (await requested(store.get(key))) as SavedDraft | undefined;
+  return record?.schemaVersion === 2 ? normalizeRecord(record) : undefined;
+}
+
+function putDraft(
+  store: IDBObjectStore,
+  key: string,
+  draft: DraftState,
+): SavedDraft {
+  const saved = { ...draft, localGeneration: crypto.randomUUID() };
+  store.put(saved, key);
+  return saved;
 }
 
 async function activeDraft(store: IDBObjectStore, slug: string | null) {
@@ -92,20 +67,32 @@ async function activeDraft(store: IDBObjectStore, slug: string | null) {
   return draft?.portfolioSlug === slug ? draft : undefined;
 }
 
-async function legacyDraft(store: IDBObjectStore, language: Locale = "en") {
+function matches(
+  saved: SavedDraft | undefined,
+  expected: SavedDraft | undefined,
+) {
+  return (
+    saved?.draftId === expected?.draftId &&
+    saved?.localGeneration === expected?.localGeneration
+  );
+}
+
+async function legacyDraft(store: IDBObjectStore, language: Locale) {
   if (await requested(store.get(claimedLegacyKey))) return undefined;
   const migrated = await getDraft(store, migratedLegacyKey);
   if (migrated) return migrated;
   const previous = (await requested(store.get(legacyKey))) as
-    LegacyDraft | undefined;
+    | Pick<
+        DraftState,
+        "photos" | "projects" | "profile" | "revision" | "demo" | "analysis"
+      >
+    | undefined;
   if (!previous) return undefined;
   const draft = normalizeSavedDraft(
     { ...createDraft(null, previous.demo ? "en" : language), ...previous },
     true,
   );
-  if (!hasDraftContent(draft)) return undefined;
-  store.put(draft, migratedLegacyKey);
-  return draft;
+  if (hasDraftContent(draft)) return putDraft(store, migratedLegacyKey, draft);
 }
 
 export async function reconcileDraft(
@@ -114,11 +101,23 @@ export async function reconcileDraft(
 ) {
   return transaction("readwrite", async (store) => {
     const saved = await activeDraft(store, portfolioSlug);
-    const unbound =
+    let unbound =
       portfolioSlug === null ? undefined : await activeDraft(store, null);
+    if (portfolioSlug !== null && (!unbound || !hasDraftContent(unbound))) {
+      const prefix = archivePrefix(null);
+      const key = await requested(
+        store.getKey(IDBKeyRange.bound(prefix, prefix + "\uffff")),
+      );
+      if (typeof key === "string") unbound = await getDraft(store, key);
+    }
     const legacy = await legacyDraft(store, language);
-    const draft = saved ?? createDraft(portfolioSlug, language);
-    if (!saved) store.put(draft, activeKey(portfolioSlug));
+    const draft =
+      saved ??
+      putDraft(
+        store,
+        activeKey(portfolioSlug),
+        createDraft(portfolioSlug, language),
+      );
     return {
       draft,
       hasSavedDraft: Boolean(saved && hasDraftContent(saved)),
@@ -128,100 +127,139 @@ export async function reconcileDraft(
   });
 }
 
-async function archiveDraft(store: IDBObjectStore, draft: DraftState) {
+async function archive(store: IDBObjectStore, draft: DraftState) {
   if (!hasDraftContent(draft)) return;
-  const key = archiveKey(draft);
-  const archived = await getDraft(store, key);
-  if (!archived || archived.revision <= draft.revision) store.put(draft, key);
+  const copy =
+    (await requested(store.getKey(archiveKey(draft)))) === undefined
+      ? draft
+      : { ...draft, draftId: crypto.randomUUID() };
+  putDraft(store, archiveKey(copy), copy);
 }
 
-export async function saveDraft(draft: DraftState) {
-  const saved = await transaction("readwrite", async (store) => {
+function preserve(store: IDBObjectStore, draft: DraftState): DraftWrite {
+  const copy = { ...draft, draftId: crypto.randomUUID() };
+  return {
+    status: "conflict",
+    preserved: putDraft(store, archiveKey(copy), copy),
+  };
+}
+
+export function saveDraft(
+  draft: DraftState,
+  expected: SavedDraft | undefined,
+  dirty: boolean,
+  preserved?: SavedDraft,
+): Promise<DraftWrite> {
+  return transaction("readwrite", async (store) => {
+    if (preserved) {
+      const copy = await getDraft(store, archiveKey(preserved));
+      if (!matches(copy, preserved)) return preserve(store, draft);
+      return {
+        status: "conflict",
+        preserved: putDraft(store, archiveKey(preserved), {
+          ...draft,
+          draftId: preserved.draftId,
+        }),
+      };
+    }
     const existing = await activeDraft(store, draft.portfolioSlug);
-    if (
+    const bound =
       draft.portfolioSlug === null &&
-      (await requested(store.get(bindingKey(draft))))
-    )
-      return false;
-    if (existing?.draftId === draft.draftId) {
-      if (existing.revision <= draft.revision)
-        store.put(draft, activeKey(draft.portfolioSlug));
-      return true;
-    }
-    if (existing || (await getDraft(store, archiveKey(draft)))) {
-      await archiveDraft(store, draft);
-      return false;
-    }
-    store.put(draft, activeKey(draft.portfolioSlug));
-    return true;
+      (await requested(store.get(bindingKey(draft))));
+    if (bound || !matches(existing, expected)) return preserve(store, draft);
+    const saved =
+      !dirty && existing
+        ? existing
+        : putDraft(store, activeKey(draft.portfolioSlug), draft);
+    return { status: "saved", draft: saved };
   });
-  if (!saved) throw new Error("A different local draft is active.");
 }
 
-async function archiveCurrentDraft(store: IDBObjectStore, current: DraftState) {
-  const existing = await activeDraft(store, current.portfolioSlug);
-  if (existing && existing.draftId !== current.draftId)
-    throw new Error("A different local draft is active.");
-  await archiveDraft(
-    store,
-    existing && existing.revision > current.revision ? existing : current,
+async function replaceActive(
+  store: IDBObjectStore,
+  current: SavedDraft,
+  replacement: DraftState,
+): Promise<DraftWrite> {
+  if (
+    replacement.portfolioSlug !== current.portfolioSlug ||
+    replacement.draftId === current.draftId
+  )
+    throw new Error("Review the local draft before replacing it.");
+  if (!matches(await activeDraft(store, current.portfolioSlug), current))
+    return preserve(store, current);
+  await archive(store, current);
+  return {
+    status: "saved",
+    draft: putDraft(store, activeKey(current.portfolioSlug), replacement),
+  };
+}
+
+export function replaceDraft(current: SavedDraft, replacement: DraftState) {
+  return transaction("readwrite", (store) =>
+    replaceActive(store, current, replacement),
   );
 }
 
-export async function replaceDraft(
-  current: DraftState,
-  replacement: DraftState,
-) {
-  if (
-    current.portfolioSlug !== replacement.portfolioSlug ||
-    current.draftId === replacement.draftId
-  )
-    throw new Error("Review the local draft before replacing it.");
-  await transaction("readwrite", async (store) => {
-    await archiveCurrentDraft(store, current);
-    store.put(replacement, activeKey(replacement.portfolioSlug));
-  });
-}
-
-export async function associateDraft(draft: DraftState, portfolioSlug: string) {
-  if (draft.portfolioSlug !== null)
+// Validate both sides before binding. An obsolete unbound edit stays on its original side.
+export function associateDraft(
+  candidate: SavedDraft,
+  slug: string,
+  destination?: SavedDraft,
+): Promise<DraftWrite> {
+  if (candidate.portfolioSlug !== null)
     throw new Error("This draft already belongs to a portfolio.");
   return transaction("readwrite", async (store) => {
-    const target = await activeDraft(store, portfolioSlug);
-    if (target?.draftId === draft.draftId) return target;
-    if (await requested(store.get(bindingKey(draft))))
-      throw new Error("This draft already belongs to a portfolio.");
-    const current = await activeDraft(store, null);
-    const legacy = await getDraft(store, migratedLegacyKey);
-    const isLegacy =
-      legacy?.draftId === draft.draftId &&
-      !(await requested(store.get(claimedLegacyKey)));
-    if (current && current.draftId !== draft.draftId && !isLegacy)
-      throw new Error("A different unbound draft is active.");
-    const source =
-      current?.draftId === draft.draftId && current.revision > draft.revision
-        ? current
-        : draft;
-    const bound = { ...source, portfolioSlug, revision: source.revision + 1 };
-    if (target) await archiveDraft(store, target);
-    if (isLegacy) store.put(true, claimedLegacyKey);
-    if (current?.draftId === draft.draftId) store.delete(activeKey(null));
-    store.put(portfolioSlug, bindingKey(draft));
-    store.put(bound, activeKey(portfolioSlug));
-    return bound;
+    const target = await activeDraft(store, slug);
+    if (destination && !matches(target, destination))
+      return preserve(store, destination);
+    if (!destination && target && hasDraftContent(target))
+      throw new DraftSourceChanged();
+    const sourceKey = await candidateKey(store, candidate);
+    if (!sourceKey) {
+      if (destination) throw new DraftSourceChanged();
+      return preserve(store, candidate);
+    }
+    if (target) await archive(store, target);
+    if (sourceKey === migratedLegacyKey) store.put(true, claimedLegacyKey);
+    else store.delete(sourceKey);
+    store.put(slug, bindingKey(candidate));
+    const bound = {
+      ...candidate,
+      portfolioSlug: slug,
+      revision: candidate.revision + 1,
+    };
+    return { status: "saved", draft: putDraft(store, activeKey(slug), bound) };
   });
 }
 
-export async function adoptLegacyDraft(draft: DraftState) {
+async function candidateKey(store: IDBObjectStore, candidate: SavedDraft) {
+  if (await requested(store.get(bindingKey(candidate)))) return undefined;
+  for (const key of [
+    activeKey(null),
+    archiveKey(candidate),
+    migratedLegacyKey,
+  ]) {
+    if (matches(await getDraft(store, key), candidate)) {
+      if (
+        key === migratedLegacyKey &&
+        (await requested(store.get(claimedLegacyKey)))
+      )
+        return undefined;
+      return key;
+    }
+  }
+}
+
+export function adoptLegacyDraft(
+  current: SavedDraft,
+  candidate: SavedDraft,
+): Promise<DraftWrite> {
   return transaction("readwrite", async (store) => {
-    const legacy = await legacyDraft(store);
-    if (!legacy || draft.draftId !== legacy.draftId)
-      throw new Error("This legacy draft is unavailable.");
-    const existing = await activeDraft(store, null);
-    if (existing) await archiveDraft(store, existing);
-    store.put(legacy, activeKey(null));
-    store.put(true, claimedLegacyKey);
-    return legacy;
+    if ((await candidateKey(store, candidate)) !== migratedLegacyKey)
+      throw new DraftSourceChanged();
+    const result = await replaceActive(store, current, candidate);
+    if (result.status === "saved") store.put(true, claimedLegacyKey);
+    return result;
   });
 }
 
@@ -230,29 +268,34 @@ export async function listArchivedDrafts(portfolioSlug: string | null) {
     const prefix = archivePrefix(portfolioSlug);
     const records = (await requested(
       store.getAll(IDBKeyRange.bound(prefix, prefix + "\uffff")),
-    )) as DraftState[];
+    )) as SavedDraft[];
     return records
       .filter(
         (draft) =>
           draft.schemaVersion === 2 && draft.portfolioSlug === portfolioSlug,
       )
-      .map((draft) => normalizeSavedDraft(draft));
+      .map(normalizeRecord);
   });
 }
 
-export async function restoreArchivedDraft(
-  current: DraftState,
-  draftId: string,
-) {
+export function restoreArchivedDraft(
+  current: SavedDraft,
+  candidate: SavedDraft,
+): Promise<DraftWrite> {
   return transaction("readwrite", async (store) => {
-    const key = archivePrefix(current.portfolioSlug) + draftId;
+    const key = archiveKey(candidate);
     const saved = await getDraft(store, key);
-    if (!saved || saved.portfolioSlug !== current.portfolioSlug)
-      throw new Error("This archived draft is unavailable.");
-    await archiveCurrentDraft(store, current);
-    const restored = { ...saved, revision: saved.revision + 1 };
-    store.delete(key);
-    store.put(restored, activeKey(current.portfolioSlug));
-    return restored;
+    if (
+      !saved ||
+      saved.portfolioSlug !== current.portfolioSlug ||
+      !matches(saved, candidate)
+    )
+      throw new DraftSourceChanged();
+    const result = await replaceActive(store, current, {
+      ...saved,
+      revision: saved.revision + 1,
+    });
+    if (result.status === "saved") store.delete(key);
+    return result;
   });
 }

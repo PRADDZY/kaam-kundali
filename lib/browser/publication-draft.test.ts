@@ -10,6 +10,7 @@ import {
   makeManifest,
   mapManifestAssets,
   rememberPublishedAssets,
+  reviewManifest,
   restorePublishedDraft,
   reusableAssetId,
 } from "./publication-draft";
@@ -51,6 +52,21 @@ function setup() {
 }
 
 describe("publication review", () => {
+  it("retains each unresolved profile or project error after a field is corrected", () => {
+    const draft = {
+      ...setup(),
+      projects: [],
+      profile: { displayName: " ", serviceArea: "", contact: "123" },
+    };
+    expect(reviewManifest(draft).errors).toEqual(
+      new Set(["displayName", "serviceArea", "contact", "projects"]),
+    );
+    draft.profile.displayName = "Workshop";
+    expect(reviewManifest(draft).errors).toEqual(
+      new Set(["serviceArea", "contact", "projects"]),
+    );
+    expect(reviewManifest(setup()).errors.size).toBe(0);
+  });
   it("updates both the comparison and distinct count when sanitization deduplicates photos", () => {
     const draft = setup();
     const initial = makeManifest(draft)!;

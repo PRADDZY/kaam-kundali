@@ -38,26 +38,33 @@ Use the Node version in [.node-version](.node-version) and install with `npm ci`
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | Optional live Gemini settings. Set GEMINI_ENABLED=0 for manual operation.                        |
 | `RELEASE_SHA`                                      | Commit identifier supplied by GitHub Actions.                                                    |
 
-Install Chromium with `npx playwright install chromium` and run `npm run check`. The check runs formatting, lint, strict types, Vitest, and Playwright. The browser suite uses isolated fixture storage. Run `npm run build` to verify production compilation locally.
+Install Chromium with `npx playwright install chromium`. Run `npm run check` for formatting, lint, strict types, unit coverage and isolated browser journeys. Run `npm run build` for a local production compilation.
 
 ### Architecture and validation
 
-IndexedDB stores owner-bound drafts and local previews. App Router handlers check the session and intended portfolio before processing owner requests. Supabase serializes publication and withdrawal on the portfolio row and keeps image assets in a private bucket. Public media and search resolve through the current published snapshot.
+| Decision                                            | Implementation and evidence                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which photos may leave the browser for AI analysis? | The worker grants consent. The browser checks the current draft, owner and each photo's eligibility again after thumbnail encoding and before sending a batch. [Analysis](lib/browser/analyze-photos.ts) · [AI contracts](lib/ai/contracts.ts)                                                                                           |
+| Which edits survive a competing tab?                | IndexedDB compares the last committed local generation inside the write transaction. Divergent work becomes an owner-scoped preserved copy that the worker can reopen. [Local storage](lib/browser/local-draft.ts) · [Two-tab and migration tests](tests/e2e/draft-storage.spec.ts)                                                      |
+| What can a worker approve and publish?              | Project review validates selected photos, contribution and sharing permission. The private final preview reflects the sanitized assets. Explicit publication exposes the snapshot. [Draft rules](lib/browser/draft.ts) · [Publication review](lib/browser/publication-draft.ts)                                                          |
+| Who can update or withdraw a portfolio?             | App Router handlers verify the owner and intended portfolio. Supabase checks both publication version and state revision. Public media and search read the current published snapshot. [Lifecycle migrations](supabase/migrations) · [Server tests](tests/server.test.ts)                                                                |
+| Can customers use the result?                       | A separate browser session discovers the project and prepares a project-specific enquiry. Fixture checks also exercise keyboard review, invalid fields, search announcements, translated layouts and public headings. [Owner-to-customer journey](tests/e2e/portfolio.spec.ts) · [Accessibility checks](tests/e2e/accessibility.spec.ts) |
 
-| Criterion         | Evidence                                                                                                                                                          |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code quality      | Draft transformations, shared request contracts, and atomic lifecycle functions. [Draft logic](lib/browser/draft.ts) · [Database migrations](supabase/migrations) |
-| Problem alignment | Review, publish, discover, and prepare an enquiry in the worker-to-customer browser journey. [Browser suite](tests/e2e)                                           |
-| Security          | Owner-context checks, private assets, withdrawal, and rejected stale requests. [Server tests](tests/server.test.ts)                                               |
-| Efficiency        | Bounded image processing and per-batch AI analysis. [Image processing](lib/server/images.ts) · [AI contracts](lib/ai/contracts.ts)                                |
-| Testing           | Isolated tests and signed-out release smoke checks cover different boundaries. [Workflow](.github/workflows/ci-cd.yml) · [Release checks](scripts/smoke.mjs)      |
-| Accessibility     | Keyboard grouping and review controls, language selection, and audio fallback. [Project editor](components/project-editor.tsx)                                    |
+`npm run test:coverage` measures statements, branches, functions and lines in application TypeScript with Vitest and V8. Both runs below used Node 22.23.5 and the same source inclusion rules.
 
-GitHub Actions records quality checks, candidate verification, promotion, and the commit observed at the public URL. CI-only mode also compiles the application. Deployment mode builds once and promotes the tested candidate through Vercel. Apply lifecycle migrations explicitly and verify the hosted schema and public reads. The run summary records the previous deployment, which can still serve public reads after the publication migration. Owner writes require a deployment that uses the new revision contract. [Release history](https://github.com/PRADDZY/kaam-kundali/actions) · [Public health](https://kaam-kundali.vercel.app/api/health)
+| Vitest measurement | Scored revision `f426f068` | Draft-safety upgrade |
+| ------------------ | -------------------------: | -------------------: |
+| Tests passing      |                         46 |                   84 |
+| Statements         |                     30.11% |               31.88% |
+| Branches           |                     26.48% |               28.48% |
+| Functions          |                     32.75% |               33.43% |
+| Lines              |                     31.48% |               33.28% |
 
-Database and private image storage can be checked against an authorized project with `npm run seed:demo -- --verify-storage`. A deployed browser check exercises real publication, a separate customer session, discovery, and withdrawal. The earlier production baseline demonstrated this flow with Gemini disabled. [Baseline release](https://github.com/PRADDZY/kaam-kundali/actions/runs/47628803972)
+To reproduce the baseline, check out the scored commit in a detached worktree, run `npm ci`, install `@vitest/coverage-v8@5.1.2` there with `--no-save --package-lock=false`, copy the current `vitest.config.mts` there, and run `npx vitest run --coverage`. Playwright exercises browser behavior separately. CI retains the coverage report and six fixture-only axe summaries for seven days. [Scored release](https://github.com/PRADDZY/kaam-kundali/actions/runs/47632982168) · [Coverage configuration](vitest.config.mts) · [Workflow](.github/workflows/ci-cd.yml)
 
-For an authorized production check, set `KAAM_E2E_PRODUCTION_URL` to the public HTTPS origin and run `npm run test:e2e`. The production journey creates and deletes a disposable portfolio. Cross-owner fixture tests run locally.
+GitHub Actions builds one candidate, checks it against the intended commit, promotes the same deployment and verifies the canonical URL. Its run summary records the prior deployment. Editor releases must understand IndexedDB version 2 to reopen upgraded drafts. Existing published portfolios use the same hosted schema and private image bucket. [Release history](https://github.com/PRADDZY/kaam-kundali/actions) · [Public health](https://kaam-kundali.vercel.app/api/health)
+
+Set `KAAM_E2E_PRODUCTION_URL` to the authorized HTTPS origin and run `npm run test:e2e -- tests/e2e/portfolio.spec.ts` to exercise real publication, signed-out discovery, enquiry, withdrawal, fresh-browser recovery and republishing without uploading the photos again. The journey deletes its disposable portfolio at the end. To check the private storage integration on an authorized project, run `npm run seed:demo -- --verify-storage`.
 
 ## Assumptions and Limitations
 

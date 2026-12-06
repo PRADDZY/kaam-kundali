@@ -37,6 +37,7 @@ interface Example {
 
 export function ExampleFinder() {
   const [locale, setLocale] = useState<Locale>("en");
+  const [hydrated, setHydrated] = useState(false);
   const [category, setCategory] = useState<Category | "">("");
   const [suggestion, setSuggestion] = useState<QuerySuggestion | null>(null);
   const [photo, setPhoto] = useState<DraftPhoto | null>(null);
@@ -50,7 +51,10 @@ export function ExampleFinder() {
   useEffect(() => {
     const chosen = preferredLocale();
     rememberLocale(chosen);
-    queueMicrotask(() => setLocale(chosen));
+    queueMicrotask(() => {
+      setLocale(chosen);
+      setHydrated(true);
+    });
     return () => controller.current?.abort();
   }, []);
 
@@ -82,15 +86,14 @@ export function ExampleFinder() {
     setBusy(true);
     setNotice(null);
     try {
+      const image = await aiImage(photo);
+      run.signal.throwIfAborted();
       const result = await postJson<QuerySuggestion>(
         "/api/ai/query",
-        {
-          consent: true,
-          locale,
-          image: await aiImage(photo),
-        },
+        { consent: true, locale, image },
         run.signal,
       );
+      run.signal.throwIfAborted();
       setSuggestion(result);
       setCategory(result.category ?? "");
       setResults(null);
@@ -163,7 +166,7 @@ export function ExampleFinder() {
                   setResults(null);
                   setNotice(null);
                 }}
-                disabled={busy}
+                disabled={!hydrated || busy}
                 required
               >
                 <option value="">{t("chooseCategory")}</option>
@@ -183,7 +186,8 @@ export function ExampleFinder() {
             <p className="muted">{t("searchPhotoNote")}</p>
             <label
               className={
-                "button secondary file-button" + (busy ? " disabled" : "")
+                "button secondary file-button" +
+                (!hydrated || busy ? " disabled" : "")
               }
             >
               {t("choose")}
@@ -192,7 +196,7 @@ export function ExampleFinder() {
                 className="sr-only"
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 onChange={(event) => void pick(event)}
-                disabled={busy}
+                disabled={!hydrated || busy}
               />
             </label>
             {photo && (
@@ -234,6 +238,11 @@ export function ExampleFinder() {
             {busy ? t("working") : notice ? t(notice) : null}
             {suggestion?.reason && <span> {suggestion.reason}</span>}
             {results?.length === 0 && <p>{t("noResults")}</p>}
+            {results && results.length > 0 && (
+              <p>
+                {t("resultCount")} · {results.length.toLocaleString(locale)}
+              </p>
+            )}
           </div>
           {busy && (
             <button

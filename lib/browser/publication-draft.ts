@@ -72,12 +72,29 @@ function readyProjects(draft: DraftState): PublicProject[] {
   });
 }
 
-export function makeManifest(draft: DraftState): PublicationManifest | null {
+export function reviewManifest(draft: DraftState) {
   const result = manifestSchema.safeParse({
     ...publicProfile(draft),
     projects: readyProjects(draft),
   });
-  return result.success ? result.data : null;
+  const errors = new Set<keyof DraftState["profile"] | "projects">();
+  if (!result.success) {
+    for (const { path } of result.error.issues) {
+      const field = path[0];
+      errors.add(
+        field === "displayName" ||
+          field === "serviceArea" ||
+          field === "contact"
+          ? field
+          : "projects",
+      );
+    }
+  }
+  return { manifest: result.success ? result.data : null, errors };
+}
+
+export function makeManifest(draft: DraftState): PublicationManifest | null {
+  return reviewManifest(draft).manifest;
 }
 
 export function mapManifestAssets(
