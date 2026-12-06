@@ -77,10 +77,18 @@ async function recover(page: Page, code: string) {
   if (!(await form.evaluate((element: HTMLDetailsElement) => element.open))) {
     await form.locator("summary").click();
   }
+  const submit = form.getByRole("button", { name: "Recover a portfolio" });
+  await expect(submit).toBeEnabled();
   await form.locator('input[type="password"]').fill(code);
-  await form
-    .getByRole("button", { name: "Recover a portfolio" })
-    .press("Enter");
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/owner" &&
+        response.request().method() === "POST",
+    ),
+    submit.press("Enter"),
+  ]);
+  expect(response.status(), "owner recovery").toBe(200);
 }
 
 async function cleanup(page: Page, origin: string) {
@@ -95,6 +103,38 @@ async function cleanup(page: Page, origin: string) {
   expect(removed.status()).toBe(200);
   return true;
 }
+
+test("recovery accepts keyboard input after the initial owner lookup finishes", async ({
+  page,
+}) => {
+  test.skip(
+    Boolean(process.env.KAAM_E2E_PRODUCTION_URL),
+    "Uses a delayed fixture response",
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/owner", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto("/");
+  const form = page.locator("details.recover-form");
+  await form.locator("summary").press("Enter");
+  const codeInput = form.locator('input[type="password"]');
+  try {
+    await expect(codeInput).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(codeInput).toBeEnabled();
+  await codeInput.fill("fixture recovery field");
+  await codeInput.press("Tab");
+  await expect(
+    form.getByRole("button", { name: "Recover a portfolio" }),
+  ).toBeFocused();
+});
 
 test("publishes a no-key draft, restores it on another device and withdraws its media", async ({
   page,
@@ -203,9 +243,11 @@ test("publishes a no-key draft, restores it on another device and withdraws its 
     fresh = await browser.newPage({ baseURL });
     await fresh.goto("/");
     await recover(fresh, recoveryCode);
-    await fresh
-      .getByRole("button", { name: "Restore latest publication" })
-      .press("Enter");
+    const restore = fresh.getByRole("button", {
+      name: "Restore latest publication",
+    });
+    await expect(restore).toBeEnabled();
+    await restore.press("Enter");
     const restored = fresh.locator("details.project-editor").first();
     await expect(restored).toBeAttached();
     if (

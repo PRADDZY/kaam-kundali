@@ -324,6 +324,7 @@ export function OwnerManagement({
               value={recovery}
               type="password"
               autoComplete="off"
+              disabled={!ready || saving}
               maxLength={80}
               required
               onChange={(event) => setRecovery(event.target.value)}

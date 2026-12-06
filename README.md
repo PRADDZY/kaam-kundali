@@ -56,7 +56,7 @@ Install Chromium with `npx playwright install chromium`. Run `npm run check` for
 | ------------------ | -------------------------: | -------------------: |
 | Tests passing      |                         46 |                   84 |
 | Statements         |                     30.11% |               31.88% |
-| Branches           |                     26.48% |               28.48% |
+| Branches           |                     26.48% |               28.45% |
 | Functions          |                     32.75% |               33.43% |
 | Lines              |                     31.48% |               33.28% |
 
