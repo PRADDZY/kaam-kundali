@@ -16,6 +16,8 @@ import {
   reusableAssetId,
 } from "./publication-draft";
 
+// The draft revision ties the preview to the reviewed edits. The owner and
+// hosted revisions prevent a delayed publish from overwriting newer public state.
 export interface PublicationAttempt {
   draftId: string;
   revision: number;

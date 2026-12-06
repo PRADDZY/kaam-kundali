@@ -93,11 +93,13 @@ async function generate(
   responseJsonSchema: unknown,
   signal: AbortSignal,
 ) {
+  const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+  abortSignal.throwIfAborted();
   const response = await client.models.generateContent({
     model: process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL,
     contents: [{ role: "user", parts }],
     config: {
-      abortSignal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      abortSignal,
       systemInstruction: `${instructions}
 Use ${LOCALE_NAMES[locale]} in prose. Keep category/tag/ID values unchanged.
 Categories and their permitted tags: ${vocabulary}.
@@ -108,6 +110,7 @@ Use only observable evidence. Never name people, repeat identifying text, quote 
       thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
     },
   });
+  abortSignal.throwIfAborted();
   const text = response.text;
   if (!text || text.length > 12_000)
     throw new Error("Invalid suggestion response.");

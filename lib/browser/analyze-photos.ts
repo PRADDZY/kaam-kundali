@@ -4,6 +4,7 @@ import type { DraftState } from "./draft";
 import { aiImage } from "./photos";
 
 export function eligiblePhotos(draft: DraftState) {
+  if (draft.demo) return [];
   const assigned = new Set(
     draft.projects.flatMap((project) => project.photoIds),
   );
@@ -19,15 +20,17 @@ type AnalysisContext = {
   consent: boolean;
 };
 
+type AnalysisOutcome = "applied" | "no-eligible-work" | "stale" | "unverified";
+
 export async function analyzePhotos(
   read: () => AnalysisContext,
   signal: AbortSignal,
   verifyCheckpoint: () => Promise<boolean>,
   apply: (suggestions: Suggestion[], failedNames: string[]) => void,
-) {
+): Promise<AnalysisOutcome> {
   const { draft: source, owner } = read();
   const candidates = eligiblePhotos(source);
-  if (!candidates.length || source.demo) return;
+  if (!candidates.length) return "no-eligible-work";
   function stillAllowed() {
     const { draft, owner: active, consent } = read();
     if (
@@ -94,11 +97,12 @@ export async function analyzePhotos(
     for (const { id } of candidates) if (!completed.has(id)) failed.add(id);
   }
   if (!stillAllowed()) return "stale";
-  if (suggestions.length && !(await verifyCheckpoint().catch(() => false)))
-    return "unverified";
+  if (!(await verifyCheckpoint().catch(() => false))) return "unverified";
+  // Applying synchronously after this check leaves no further await for an edit.
   if (!stillAllowed()) return "stale";
   apply(
     suggestions,
     candidates.filter(({ id }) => failed.has(id)).map(({ name }) => name),
   );
+  return "applied";
 }

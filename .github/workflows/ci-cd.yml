@@ -38,26 +38,32 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Quality checks and isolated browser journeys
+        id: quality
         run: |
           npx --no-install playwright install --with-deps chromium
           npm run check
 
       - name: Summarize measured coverage and accessibility
-        run: |
-          jq -r '.total | "Vitest coverage: statements \(.statements.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%, lines \(.lines.pct)%."' coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
-          reports=(test-results/axe-{workspace,expanded-project,validation,final-preview,public-sample,search-results}.json)
-          jq -es 'all(.[]; .passedRules > 0 and (.violations | length) == 0)' "${reports[@]}" > /dev/null
-          echo "Accessibility: all six fixture scans passed." >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() && (steps.quality.outcome == 'success' || steps.quality.outcome == 'failure') }}
+        env:
+          QUALITY_OUTCOME: ${{ steps.quality.outcome }}
+        run: node scripts/verification-reports.mjs "$QUALITY_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save fixture accessibility and unit coverage reports
+        if: ${{ !cancelled() && (steps.quality.outcome == 'success' || steps.quality.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verification-reports
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
-            coverage/
-            test-results/axe-*.json
+            coverage/coverage-summary.json
+            test-results/axe-workspace.json
+            test-results/axe-expanded-project.json
+            test-results/axe-validation.json
+            test-results/axe-final-preview.json
+            test-results/axe-public-sample.json
+            test-results/axe-search-results.json
 
       - name: Secret and runtime dependency checks
         env:

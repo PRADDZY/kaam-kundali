@@ -1,3 +1,4 @@
+import { eligiblePhotos } from "@/lib/browser/analyze-photos";
 import {
   combineProjects,
   editProject,
@@ -59,9 +60,7 @@ export function DraftEditor({
   const unassigned = draft.photos.filter((photo) => !assigned.has(photo.id));
   const repeated = repeatedIds(draft.photos);
   const photoActions = { onMove, onPhotoAction };
-  const canSuggest =
-    unassigned.some((photo) => !photo.private && !photo.placementEdited) &&
-    !draft.demo;
+  const canSuggest = eligiblePhotos(draft).length > 0;
   return (
     <>
       {canSuggest && (

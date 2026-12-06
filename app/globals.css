@@ -29,7 +29,7 @@ body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
-  font: 16px/1.6 var(--sans);
+  font: 1rem/1.6 var(--sans);
 }
 
 button,

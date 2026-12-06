@@ -7,8 +7,12 @@ const legacyKey = "current";
 const migratedLegacyKey = "legacy:v2";
 const claimedLegacyKey = "legacy:claimed";
 
-// A local commit is independent of the edit revision and the hosted publication version.
+// An edit revision tracks changes within a draft. Two tabs can reach the same
+// revision, so each committed snapshot has its own local generation.
 export type SavedDraft = DraftState & { localGeneration: string };
+
+// Both results are durable. A conflict preserves the losing edit in its own
+// archive. A storage failure rejects so the editor can retain its in-memory copy.
 export type DraftWrite =
   | { status: "saved"; draft: SavedDraft }
   | { status: "conflict"; preserved: SavedDraft };

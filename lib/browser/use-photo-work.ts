@@ -177,9 +177,18 @@ export function usePhotoWork(notify: (key: TextKey | null) => void) {
           if (failures.length) notify("aiError");
         },
       );
-      if (outcome === "stale" && !controller.signal.aborted) notify("stale");
-      if (outcome === "unverified" && !controller.signal.aborted)
-        notify("aiError");
+      if (controller.signal.aborted) return;
+      switch (outcome) {
+        case "applied":
+        case "no-eligible-work":
+          return;
+        case "stale":
+          notify("stale");
+          break;
+        case "unverified":
+          notify("aiError");
+          break;
+      }
     } finally {
       finish(controller);
     }

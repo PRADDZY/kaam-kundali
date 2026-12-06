@@ -176,6 +176,7 @@ export function normalizeSavedDraft(
   };
 }
 
+// Edits invalidate the affected project's approval because it covers one reviewed snapshot.
 export function editProject(
   draft: DraftState,
   id: string,

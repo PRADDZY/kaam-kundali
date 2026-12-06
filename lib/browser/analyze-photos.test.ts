@@ -193,28 +193,45 @@ describe("consented photo suggestions", () => {
       name: "bad.jpg",
     });
     vi.mocked(aiImage).mockRejectedValueOnce(new Error("Decode failed"));
-    await analyze();
+    await expect(analyze()).resolves.toBe("applied");
     expect(postJson).toHaveBeenCalledWith(
       "/api/ai/draft",
       { consent: true, locale: "en", revision: 0, images: [image] },
       expect.any(AbortSignal),
     );
-    expect(apply).toHaveBeenCalledWith(
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
       [{ ...suggestion, groupId: "0-sink" }],
       ["bad.jpg"],
     );
   });
-  it("does not send sample, private or manually placed photos", async () => {
-    const { context, analyze } = setup();
+  it("applies failure information only while the saved draft is still current", async () => {
+    const { verify, analyze, apply } = setup();
+    vi.mocked(postJson).mockResolvedValue({
+      revision: 0,
+      photos: [],
+      failedIds: [image.id],
+    });
+    verify.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(analyze()).resolves.toBe("unverified");
+    expect(apply).not.toHaveBeenCalled();
+    await expect(analyze()).resolves.toBe("applied");
+    expect(apply).toHaveBeenCalledExactlyOnceWith([], ["sink.jpg"]);
+  });
+  it("reports no eligible work for samples, private, manually placed and assigned photos", async () => {
+    const { context, analyze, apply } = setup();
     context.draft.demo = true;
-    await analyze();
+    await expect(analyze()).resolves.toBe("no-eligible-work");
     context.draft.demo = false;
     context.draft.photos[0].private = true;
-    await analyze();
+    await expect(analyze()).resolves.toBe("no-eligible-work");
     context.draft.photos[0].private = false;
     context.draft.photos[0].placementEdited = true;
-    await analyze();
+    await expect(analyze()).resolves.toBe("no-eligible-work");
+    context.draft.photos[0].placementEdited = false;
+    context.draft.projects = [{ ...makeProject(), photoIds: [image.id] }];
+    await expect(analyze()).resolves.toBe("no-eligible-work");
     expect(aiImage).not.toHaveBeenCalled();
     expect(postJson).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
   });
 });
