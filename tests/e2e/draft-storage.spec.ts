@@ -380,8 +380,13 @@ test("navigation in a new owner session waits for a failed save from the former 
       if (
         sessionStorage.getItem("hold-fixture-save") &&
         args[1] === "active:portfolio:owner-a"
-      )
+      ) {
+        const attempts = Number(
+          sessionStorage.getItem("rejected-owner-a-writes"),
+        );
+        sessionStorage.setItem("rejected-owner-a-writes", String(attempts + 1));
         throw new DOMException("full", "QuotaExceededError");
+      }
       return put.apply(this, args);
     };
   });
@@ -399,11 +404,27 @@ test("navigation in a new owner session waits for a failed save from the former 
     page.getByLabel("Choose my photos", { exact: true }),
   ).toBeEnabled();
   await expect(retry).toBeVisible();
+  const rejectedWrites = () =>
+    page.evaluate(() =>
+      Number(sessionStorage.getItem("rejected-owner-a-writes")),
+    );
+  const beforeNavigation = await rejectedWrites();
   await page.getByRole("link", { name: "Find examples" }).click();
+  await expect.poll(rejectedWrites).toBeGreaterThan(beforeNavigation);
   await expect(page).toHaveURL(/\/$/);
   await expect(retry).toBeVisible();
   await expect(page.getByText("Keep owner A private")).toHaveCount(0);
-  await page.evaluate(() => sessionStorage.removeItem("hold-fixture-save"));
+  // Keep the failure active until the Retry gesture, including while Playwright
+  // waits for the control to settle after the rejected navigation.
+  await retry.evaluate((button) =>
+    button.addEventListener(
+      "click",
+      () => {
+        sessionStorage.removeItem("hold-fixture-save");
+      },
+      { capture: true, once: true },
+    ),
+  );
   await retry.click();
   await expect
     .poll(
