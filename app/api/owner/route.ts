@@ -9,6 +9,7 @@ import {
 } from "@/lib/server/http";
 import {
   createOwner,
+  OWNER_REQUEST_MAX_BYTES,
   ownerRequest,
   ownerState,
   recoverOwner,
@@ -29,7 +30,9 @@ export function GET(request: Request) {
 export function POST(request: Request) {
   return handleApi(async () => {
     checkOrigin(request);
-    const result = ownerRequest.safeParse(await readJson(request, 1024));
+    const result = ownerRequest.safeParse(
+      await readJson(request, OWNER_REQUEST_MAX_BYTES),
+    );
     if (!result.success)
       throw new HttpError(
         400,

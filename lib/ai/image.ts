@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { LIMITS } from "@/lib/domain/catalog";
-import { AI_MAX_THUMBNAIL_BYTES } from "./contracts";
+import { AI_MAX_THUMBNAIL_BYTES, AI_THUMBNAIL_EDGE } from "./limits";
 
 export async function prepareAiImage(dataUrl: string) {
   const match =
@@ -23,8 +23,8 @@ export async function prepareAiImage(dataUrl: string) {
     const jpeg = await decoder
       .autoOrient()
       .resize({
-        width: 640,
-        height: 640,
+        width: AI_THUMBNAIL_EDGE,
+        height: AI_THUMBNAIL_EDGE,
         fit: "inside",
         withoutEnlargement: true,
       })

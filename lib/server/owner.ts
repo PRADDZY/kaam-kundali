@@ -10,6 +10,9 @@ import {
 import { store } from "./store";
 import type { Owner } from "./types";
 
+export const OWNER_REQUEST_MAX_BYTES = 1024;
+const LIFECYCLE_REQUEST_MAX_BYTES = 1024;
+
 export const ownerRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create") }),
   z.strictObject({
@@ -30,7 +33,9 @@ const lifecycleRequest = z.strictObject({
 });
 
 export async function readExpectedStateRevision(request: Request) {
-  const body = lifecycleRequest.safeParse(await readJson(request, 1024));
+  const body = lifecycleRequest.safeParse(
+    await readJson(request, LIFECYCLE_REQUEST_MAX_BYTES),
+  );
   if (!body.success)
     throw new HttpError(
       422,

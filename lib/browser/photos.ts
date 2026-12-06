@@ -1,7 +1,9 @@
 import { LIMITS } from "@/lib/domain/catalog";
+import { AI_MAX_THUMBNAIL_BYTES, AI_THUMBNAIL_EDGE } from "@/lib/ai/limits";
 import type { DraftPhoto } from "./draft";
 
 const supportedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const PUBLIC_DERIVATIVE_EDGE = 1200;
 
 export type PhotoError =
   "fileFormat" | "fileSize" | "fileRead" | "fileCount" | "selectionSize";
@@ -131,7 +133,11 @@ export async function importPhotos(
           error = "fileFormat";
         } else {
           selectionBytes += file.size;
-          const derivative = await resize(file, 1200, LIMITS.publicPhotoBytes);
+          const derivative = await resize(
+            file,
+            PUBLIC_DERIVATIVE_EDGE,
+            LIMITS.publicPhotoBytes,
+          );
           const sha256 = Array.from(
             new Uint8Array(
               await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
@@ -172,6 +178,8 @@ export async function aiImage(photo: DraftPhoto) {
   const blob = await publicationImage(photo.preview);
   return {
     id: photo.id,
-    dataUrl: await toDataUrl(await resize(blob, 640, 200 * 1024)),
+    dataUrl: await toDataUrl(
+      await resize(blob, AI_THUMBNAIL_EDGE, AI_MAX_THUMBNAIL_BYTES),
+    ),
   };
 }

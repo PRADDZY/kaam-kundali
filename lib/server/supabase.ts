@@ -8,6 +8,7 @@ import { storageConfiguration } from "./runtime";
 import type { Owner, Store } from "./types";
 
 export const ownerColumns = "id,slug,current_version,state_revision,status";
+const SUPABASE_REQUEST_TIMEOUT_MS = 8000;
 const { displayName, serviceArea, language, contact, demo } =
   manifestSchema.shape;
 const profileSchema = z.strictObject({
@@ -18,7 +19,7 @@ const profileSchema = z.strictObject({
   demo,
 });
 const noFetchCache: typeof fetch = (input, init) => {
-  const timeout = AbortSignal.timeout(8000);
+  const timeout = AbortSignal.timeout(SUPABASE_REQUEST_TIMEOUT_MS);
   return fetch(input, {
     ...init,
     cache: "no-store",

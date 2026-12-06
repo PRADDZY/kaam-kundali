@@ -4,6 +4,7 @@ import { LIMITS } from "@/lib/domain/catalog";
 import { HttpError } from "./errors";
 
 export const IMAGE_LIMIT = LIMITS.publicPhotoBytes;
+const PUBLIC_IMAGE_MAX_EDGE = 1600;
 const formats = new Set(["jpeg", "png", "webp"]);
 
 export type SanitizedImage = {
@@ -36,8 +37,8 @@ export async function sanitizeImage(source: Buffer): Promise<SanitizedImage> {
     const { data: bytes, info } = await image
       .rotate()
       .resize({
-        width: 1600,
-        height: 1600,
+        width: PUBLIC_IMAGE_MAX_EDGE,
+        height: PUBLIC_IMAGE_MAX_EDGE,
         fit: "inside",
         withoutEnlargement: true,
       })

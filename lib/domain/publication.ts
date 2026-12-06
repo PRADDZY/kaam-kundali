@@ -8,14 +8,19 @@ import {
 } from "./catalog";
 
 export const publicationIdSchema = z.uuid().transform((id) => id.toLowerCase());
+export const PUBLIC_TEXT_LIMITS = {
+  title: 100,
+  description: 560,
+  displayName: 80,
+  serviceArea: 100,
+} as const;
 const phoneSchema = z.string().regex(/^\+[1-9]\d{7,14}$/);
-const description = z.string().trim().min(1).max(560);
 
 export const projectSchema = z
   .strictObject({
     id: publicationIdSchema,
-    title: z.string().trim().min(1).max(100),
-    description,
+    title: z.string().trim().min(1).max(PUBLIC_TEXT_LIMITS.title),
+    description: z.string().trim().min(1).max(PUBLIC_TEXT_LIMITS.description),
     category: z.enum(CATEGORY_IDS),
     tags: z.array(z.string().min(1).max(40)).max(3),
     role: z.enum(ROLE_IDS),
@@ -59,8 +64,8 @@ export const projectSchema = z
 
 export const manifestSchema = z
   .strictObject({
-    displayName: z.string().trim().min(1).max(80),
-    serviceArea: z.string().trim().min(1).max(100),
+    displayName: z.string().trim().min(1).max(PUBLIC_TEXT_LIMITS.displayName),
+    serviceArea: z.string().trim().min(1).max(PUBLIC_TEXT_LIMITS.serviceArea),
     language: z.enum(LOCALES),
     contact: phoneSchema.nullable(),
     demo: z.literal(true).optional(),

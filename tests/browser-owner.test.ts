@@ -80,10 +80,9 @@ describe("owner requests", () => {
   });
 });
 
-it("sends a collapsed comparison back to approval while reusing its staged photo", () => {
+function comparisonDraft() {
   const before = crypto.randomUUID();
   const after = crypto.randomUUID();
-  const staged = crypto.randomUUID();
   const project = {
     ...makeProject(),
     title: "Cabinet",
@@ -104,7 +103,7 @@ it("sends a collapsed comparison back to approval while reusing its staged photo
       id,
       name: id,
       sha256: id,
-      preview: "",
+      preview: "data:image/jpeg;base64,AAAA",
       private: false,
     })),
   };
@@ -126,6 +125,12 @@ it("sends a collapsed comparison back to approval while reusing its staged photo
       },
     ],
   };
+  return { draft, manifest, before, after, project };
+}
+
+it("sends a collapsed comparison back to approval while reusing its staged photo", () => {
+  const { draft, manifest, before, after, project } = comparisonDraft();
+  const staged = crypto.randomUUID();
   const original = workflow.createPublicationAttempt(draft, owner, manifest);
   original.staged.set(before, staged);
   original.staged.set(after, staged);
@@ -157,4 +162,44 @@ it("sends a collapsed comparison back to approval while reusing its staged photo
       original,
     ).staged.size,
   ).toBe(0);
+});
+
+it("retries interrupted staging without re-uploading a committed asset or publishing the draft", async () => {
+  const { draft, manifest, before, after } = comparisonDraft();
+  const attempt = workflow.createPublicationAttempt(draft, owner, manifest);
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const stage = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ assetId: first }))
+    .mockResolvedValueOnce(
+      Response.json({ code: "UNAVAILABLE" }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(Response.json({ assetId: second }));
+  const nativeFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, options: RequestInit) => {
+    if (url.startsWith("data:")) return nativeFetch(url);
+    expect(url).toEqual("/api/assets");
+    expect(
+      new Headers(options.headers).get("X-Expected-Portfolio-Slug"),
+    ).toEqual(owner.slug);
+    return stage();
+  });
+
+  const prepare = () =>
+    workflow.preparePublication(
+      attempt,
+      draft,
+      null,
+      new AbortController().signal,
+    );
+  await expect(prepare()).rejects.toMatchObject({ status: 503 });
+  expect([...attempt.staged]).toEqual([[before, first]]);
+  const final = await prepare();
+  expect(final.manifest.projects[0].beforeAfter).toEqual({
+    before: first,
+    after: second,
+  });
+  expect(attempt.staged.get(after)).toEqual(second);
+  expect(stage).toHaveBeenCalledTimes(3);
 });

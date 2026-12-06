@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { CATEGORY_IDS, CATEGORY_TAGS, LOCALES } from "@/lib/domain/catalog";
+import { AI_MAX_THUMBNAIL_BYTES } from "./limits";
 
-export const AI_MAX_THUMBNAIL_BYTES = 200 * 1024;
+export { AI_MAX_THUMBNAIL_BYTES } from "./limits";
 export const AI_MAX_REQUEST_BYTES = 3 * 1024 * 1024 - 1;
 export const AI_MAX_BATCH = 6;
 

@@ -13,6 +13,7 @@ import { POST as publish } from "../app/api/publish/route";
 import { POST as withdraw } from "../app/api/withdraw/route";
 import { checkOrigin, readJson } from "../lib/server/http";
 import { sanitizeImage } from "../lib/server/images";
+import { prepareAiImage } from "../lib/ai/image";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -39,6 +40,26 @@ describe("write request checks", () => {
 });
 
 describe("publication image boundary", () => {
+  it("keeps the authorized public image larger than the provider thumbnail", async () => {
+    const source = await sharp({
+      create: { width: 900, height: 1800, channels: 3, background: "#527a66" },
+    })
+      .jpeg()
+      .toBuffer();
+    const publicImage = await sanitizeImage(source);
+    const thumbnail = await prepareAiImage(
+      "data:image/jpeg;base64," + source.toString("base64"),
+    );
+    expect(publicImage).toMatchObject({ width: 800, height: 1600 });
+    await expect(
+      sharp(Buffer.from(thumbnail.data, "base64")).metadata(),
+    ).resolves.toMatchObject({
+      width: 320,
+      height: 640,
+      format: "jpeg",
+    });
+  });
+
   it("reorients and strips metadata from a supported image", async () => {
     const oriented = await sharp({
       create: { width: 40, height: 20, channels: 3, background: "#527a66" },
