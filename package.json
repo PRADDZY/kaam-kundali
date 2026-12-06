@@ -1,0 +1,44 @@
+{
+  "name": "kaam-kundali",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "seed:demo": "tsx --env-file-if-exists=.env.local lib/server/seed.ts"
+  },
+  "dependencies": {
+    "@google/genai": "3.7.0",
+    "@supabase/supabase-js": "2.120.0",
+    "exifr": "7.1.3",
+    "next": "16.5.0",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.0",
+    "prettier": "3.10.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vercel": "68.6.0",
+    "vitest": "5.1.2"
+  }
+}

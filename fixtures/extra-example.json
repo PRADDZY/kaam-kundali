@@ -1,0 +1,33 @@
+{
+  "slug": "sample-tilework",
+  "displayName": "Asha More",
+  "serviceArea": "Pune",
+  "language": "en",
+  "projects": [
+    {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "title": "Blue kitchen backsplash",
+      "description": "I laid the blue ceramic backsplash tiles with a team and applied grout between the tiles.",
+      "category": "masonry-tiling",
+      "tags": ["tile", "grout"],
+      "role": "team",
+      "photos": [
+        {
+          "file": "public/demo/tilework-01.webp",
+          "id": "00000000-0000-4000-8000-000000000201",
+          "alt": "An unfinished kitchen backsplash beside a stack of blue ceramic tiles."
+        },
+        {
+          "file": "public/demo/tilework-02.webp",
+          "id": "00000000-0000-4000-8000-000000000202",
+          "alt": "Hands fitting a blue ceramic tile into the backsplash."
+        },
+        {
+          "file": "public/demo/tilework-03.webp",
+          "id": "00000000-0000-4000-8000-000000000203",
+          "alt": "Blue backsplash tiles separated by pale grout."
+        }
+      ]
+    }
+  ]
+}

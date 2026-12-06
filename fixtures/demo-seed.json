@@ -1,0 +1,83 @@
+{
+  "slug": "sample-workshop",
+  "displayName": "Kiran Patil",
+  "serviceArea": "Pune",
+  "language": "en",
+  "projects": [
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "title": "Kitchen sink pipework",
+      "description": "I assisted with fitting the pipework beneath a kitchen sink.",
+      "category": "plumbing",
+      "tags": ["pipework", "sink"],
+      "role": "assisted",
+      "photos": [
+        {
+          "file": "public/demo/plumbing-01.webp",
+          "id": "00000000-0000-4000-8000-000000000101",
+          "alt": "Pipework visible beneath a kitchen sink."
+        },
+        {
+          "file": "public/demo/plumbing-02.webp",
+          "id": "00000000-0000-4000-8000-000000000102",
+          "alt": "Hands working near an under-sink pipe fitting."
+        },
+        {
+          "file": "public/demo/plumbing-03.webp",
+          "id": "00000000-0000-4000-8000-000000000103",
+          "alt": "A wider view of the cabinet and under-sink pipes."
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "title": "Wood cabinet assembly",
+      "description": "I worked with a team on the cabinet assembly and smoothed the wood surfaces.",
+      "category": "carpentry",
+      "tags": ["cabinets", "joinery"],
+      "role": "team",
+      "photos": [
+        {
+          "file": "public/demo/carpentry-01.webp",
+          "id": "00000000-0000-4000-8000-000000000104",
+          "alt": "An unfinished wooden cabinet frame in a workshop."
+        },
+        {
+          "file": "public/demo/carpentry-02.webp",
+          "id": "00000000-0000-4000-8000-000000000105",
+          "alt": "Hands sanding a wooden cabinet panel on a workbench."
+        },
+        {
+          "file": "public/demo/carpentry-03.webp",
+          "id": "00000000-0000-4000-8000-000000000106",
+          "alt": "Wooden cabinet doors and joinery."
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "title": "Living-room wall painting",
+      "description": "I prepared the living-room wall and painted around the window trim.",
+      "category": "painting",
+      "tags": ["walls", "trim", "preparation"],
+      "role": "carried-out",
+      "photos": [
+        {
+          "file": "public/demo/painting-01.webp",
+          "id": "00000000-0000-4000-8000-000000000107",
+          "alt": "A living-room wall with painter's tape and a covered floor."
+        },
+        {
+          "file": "public/demo/painting-02.webp",
+          "id": "00000000-0000-4000-8000-000000000108",
+          "alt": "A brush beside the painted wall and window frame."
+        },
+        {
+          "file": "public/demo/painting-03.webp",
+          "id": "00000000-0000-4000-8000-000000000109",
+          "alt": "A teal living-room wall and wooden window."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+import { z } from "zod";
+import { CATEGORY_IDS, CATEGORY_TAGS } from "@/lib/domain/catalog";
+import { handleApi, HttpError, json } from "@/lib/server/http";
+import { store } from "@/lib/server/store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export function GET(request: Request) {
+  return handleApi(async () => {
+    const { searchParams } = new URL(request.url);
+    const category = z
+      .enum(CATEGORY_IDS)
+      .safeParse(searchParams.get("category"));
+    if (!category.success)
+      throw new HttpError(
+        400,
+        "Choose a category to find examples.",
+        "CATEGORY",
+      );
+    const tags = searchParams.getAll("tag");
+    const allowed: readonly string[] = CATEGORY_TAGS[category.data];
+    if (tags.length > 8 || tags.some((tag) => !allowed.includes(tag))) {
+      throw new HttpError(400, "Choose tags from this category.", "TAGS");
+    }
+    return json({
+      examples: await store().relatedExamples(category.data, [
+        ...new Set(tags),
+      ]),
+    });
+  });
+}

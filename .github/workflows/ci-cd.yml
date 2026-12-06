@@ -1,0 +1,138 @@
+name: CI and production release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaam-kundali-production
+  cancel-in-progress: false
+
+jobs:
+  quality-and-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Check repository compliance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" == public ]]
+          [[ "$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches" --jq '.[].name')" == main ]]
+          node scripts/repository-check.mjs
+
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Formatting, lint and types
+        run: |
+          npm run format:check
+          npm run lint
+          npm run typecheck
+      - name: Domain and service tests
+        run: npm test
+      - name: Browser journey with isolated fixtures
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Secret and runtime dependency checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v8.30.1 --repo gitleaks/gitleaks --pattern 'gitleaks_8.30.1_linux_x64.tar.gz'
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz' | sha256sum --check
+          tar -xzf gitleaks_8.30.1_linux_x64.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --log-opts=--all --redact --no-banner .
+          npm audit --omit=dev --audit-level=high
+
+      - name: Check release eligibility
+        if: vars.DEPLOY_ENABLED == 'true'
+        id: eligible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Superseded by $latest. Production deployment skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build and stage a production candidate
+        if: steps.eligible.outputs.current == 'true'
+        id: candidate
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          : "${VERCEL_TOKEN:?Set the Vercel deployment secret}"
+          : "${VERCEL_ORG_ID:?Set the Vercel organization ID}"
+          : "${VERCEL_PROJECT_ID:?Set the Vercel project ID}"
+          : "${PRODUCTION_URL:?Set the public production URL}"
+          previous=$(node scripts/vercel-reference.mjs "$PRODUCTION_URL")
+          echo "Previous production deployment: $previous" >> "$GITHUB_STEP_SUMMARY"
+          npx --no-install vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+          npx --no-install vercel build --prod --token "$VERCEL_TOKEN"
+          url=$(npx --no-install vercel deploy --prebuilt --prod --skip-domain --yes --env "RELEASE_SHA=$RELEASE_SHA" --token "$VERCEL_TOKEN")
+          [[ "$url" =~ ^https://[a-z0-9-]+\.vercel\.app/?$ ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Candidate: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify production candidate
+        if: steps.candidate.outputs.url != ''
+        env:
+          CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
+        run: node scripts/smoke.mjs "$CANDIDATE_URL" "$GITHUB_SHA" candidate
+
+      - name: Promote and verify public production
+        if: steps.candidate.outputs.url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          candidate=$(node scripts/vercel-reference.mjs "$CANDIDATE_URL")
+          [[ "$candidate" != none ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "Superseded by $latest. Candidate was left unpromoted." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! npx --no-install vercel promote "$CANDIDATE_URL" --yes --timeout 3m --token "$VERCEL_TOKEN"; then
+            echo "Promotion reported an error. Checking public state before any retry." >> "$GITHUB_STEP_SUMMARY"
+            npx --no-install vercel promote status --timeout 1m --token "$VERCEL_TOKEN" || true
+          fi
+          if ! node scripts/smoke.mjs "$PRODUCTION_URL" "$GITHUB_SHA" production; then
+            current=$(node scripts/vercel-reference.mjs "$PRODUCTION_URL") || current=unknown
+            echo "Production verification failed. Current deployment: $current. See the previous reference above." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          [[ "$(node scripts/vercel-reference.mjs "$PRODUCTION_URL")" == "$candidate" ]]
+          echo "Verified production: $PRODUCTION_URL for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report CI-only mode
+        if: vars.DEPLOY_ENABLED != 'true'
+        run: echo "Quality checks completed. Production deployment is awaiting configuration." >> "$GITHUB_STEP_SUMMARY"

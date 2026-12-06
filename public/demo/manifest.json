@@ -1,0 +1,191 @@
+{
+  "label": "Demo sample ? saved suggestions",
+  "provenance": "Synthetic fictional examples created with OpenAI ImageGen for the Kaam Kundali demonstration. The scenes are staged and represent no actual worker, client, address, or job.",
+  "files": [
+    {
+      "id": "plumbing-01",
+      "url": "/demo/plumbing-01.webp",
+      "filename": "plumbing-01.webp",
+      "sha256": "6e2c26a0ff183128428a432b0e6053c191cf1fcc05948a8c391f975a15ff5538"
+    },
+    {
+      "id": "plumbing-02",
+      "url": "/demo/plumbing-02.webp",
+      "filename": "plumbing-02.webp",
+      "sha256": "f410ebcbcfe42f52233cd11a1643b30d9fabbb20125eb8bb275269337b448330"
+    },
+    {
+      "id": "plumbing-03",
+      "url": "/demo/plumbing-03.webp",
+      "filename": "plumbing-03.webp",
+      "sha256": "f5d3f80d9abd680c1ce44f4cb2131b6845a6ba8e069787434f153126ff5addbd"
+    },
+    {
+      "id": "carpentry-01",
+      "url": "/demo/carpentry-01.webp",
+      "filename": "carpentry-01.webp",
+      "sha256": "74cf28289434463572b61073de2f4c4229407d445223dba562cdce71f445ccab"
+    },
+    {
+      "id": "carpentry-02",
+      "url": "/demo/carpentry-02.webp",
+      "filename": "carpentry-02.webp",
+      "sha256": "63bd487bdaaf5a623c93a8f2d64b6c5906276dcd2256c4426c9228917dc7580a"
+    },
+    {
+      "id": "carpentry-03",
+      "url": "/demo/carpentry-03.webp",
+      "filename": "carpentry-03.webp",
+      "sha256": "85f081a83050c28c8261bcf1d7ae6bb7a4b74b3a7dd85a0adfa32ba86ec85a79"
+    },
+    {
+      "id": "painting-01",
+      "url": "/demo/painting-01.webp",
+      "filename": "painting-01.webp",
+      "sha256": "aa1fc5db88ae6d055180851a2b386165a7dce870e2e4fbdc02a47e78af8adcb0"
+    },
+    {
+      "id": "painting-02",
+      "url": "/demo/painting-02.webp",
+      "filename": "painting-02.webp",
+      "sha256": "11310dd88260a2d8169378778bb62c9962fae2efdf43fedae2c27aa5d293711c"
+    },
+    {
+      "id": "painting-03",
+      "url": "/demo/painting-03.webp",
+      "filename": "painting-03.webp",
+      "sha256": "1abf846634900050cf7225fc08af462dc285040d0b047562264884a18d082f5d"
+    },
+    {
+      "id": "private-01",
+      "url": "/demo/private-01.webp",
+      "filename": "private-01.webp",
+      "sha256": "32048ebd4336c8fd22368dbfda37cdcaf0896729cad61def4d46c0036c822d9e"
+    },
+    {
+      "id": "private-02",
+      "url": "/demo/private-02.webp",
+      "filename": "private-02.webp",
+      "sha256": "afe3cc40469c22028b12eaf118d27a33e6238daea1d3eb47ae57879ee060d188"
+    },
+    {
+      "id": "plumbing-01-copy",
+      "url": "/demo/plumbing-01-copy.webp",
+      "filename": "plumbing-01-copy.webp",
+      "sha256": "6e2c26a0ff183128428a432b0e6053c191cf1fcc05948a8c391f975a15ff5538"
+    }
+  ],
+  "replay": [
+    {
+      "id": "plumbing-01",
+      "title": "Kitchen sink pipework",
+      "caption": "Pipework visible beneath a kitchen sink.",
+      "category": "plumbing",
+      "tags": ["pipework", "sink"],
+      "groupId": "plumbing",
+      "disposition": "group"
+    },
+    {
+      "id": "plumbing-02",
+      "title": "Kitchen sink pipework",
+      "caption": "Hands working near an under-sink pipe fitting.",
+      "category": "plumbing",
+      "tags": ["pipework", "sink"],
+      "groupId": "plumbing",
+      "disposition": "group"
+    },
+    {
+      "id": "plumbing-03",
+      "title": "Kitchen sink pipework",
+      "caption": "A wider view of the cabinet and under-sink pipes.",
+      "category": "plumbing",
+      "tags": ["pipework", "sink"],
+      "groupId": "plumbing",
+      "disposition": "group"
+    },
+    {
+      "id": "carpentry-01",
+      "title": "Wood cabinet assembly",
+      "caption": "An unfinished wooden cabinet frame in a workshop.",
+      "category": "carpentry",
+      "tags": ["cabinets", "joinery"],
+      "groupId": "carpentry",
+      "disposition": "group"
+    },
+    {
+      "id": "carpentry-02",
+      "title": "Wood cabinet assembly",
+      "caption": "Hands sanding a wooden cabinet panel on a workbench.",
+      "category": "carpentry",
+      "tags": ["cabinets", "joinery"],
+      "groupId": "carpentry",
+      "disposition": "group"
+    },
+    {
+      "id": "carpentry-03",
+      "title": "Living-room wall painting",
+      "caption": "Wooden cabinet doors and joinery.",
+      "category": "painting",
+      "tags": ["trim"],
+      "groupId": "painting",
+      "disposition": "group",
+      "ambiguity": "Wood trim is visible. Does this photo belong with the wall or the cabinet?"
+    },
+    {
+      "id": "painting-01",
+      "title": "Living-room wall painting",
+      "caption": "A living-room wall with painter's tape and a covered floor.",
+      "category": "painting",
+      "tags": ["walls", "trim", "preparation"],
+      "groupId": "painting",
+      "disposition": "group"
+    },
+    {
+      "id": "painting-02",
+      "title": "Living-room wall painting",
+      "caption": "A brush beside the painted wall and window frame.",
+      "category": "painting",
+      "tags": ["walls", "trim", "preparation"],
+      "groupId": "painting",
+      "disposition": "group"
+    },
+    {
+      "id": "painting-03",
+      "title": "Living-room wall painting",
+      "caption": "A teal living-room wall and wooden window.",
+      "category": "painting",
+      "tags": ["walls", "trim", "preparation"],
+      "groupId": "painting",
+      "disposition": "group"
+    },
+    {
+      "id": "private-01",
+      "title": "Cup of tea",
+      "caption": "A cup of tea beside two spoons on a table.",
+      "category": null,
+      "tags": [],
+      "groupId": null,
+      "disposition": "exclude",
+      "ambiguity": "This looks unrelated to the selected work."
+    },
+    {
+      "id": "private-02",
+      "title": "Potted plant",
+      "caption": "A small potted plant beside a tiled roof.",
+      "category": null,
+      "tags": [],
+      "groupId": null,
+      "disposition": "exclude",
+      "ambiguity": "This looks unrelated to the selected work."
+    },
+    {
+      "id": "plumbing-01-copy",
+      "title": "Kitchen sink pipework",
+      "caption": "Pipework visible beneath a kitchen sink.",
+      "category": "plumbing",
+      "tags": ["pipework", "sink"],
+      "groupId": "plumbing",
+      "disposition": "group"
+    }
+  ]
+}
