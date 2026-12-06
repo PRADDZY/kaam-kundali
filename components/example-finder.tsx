@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { CATEGORY_IDS, type Category, type Locale } from "@/lib/domain/catalog";
+import { projectLink } from "@/lib/domain/enquiry";
 import type { QuerySuggestion } from "@/lib/ai/contracts";
 import type { PublicProject } from "@/lib/domain/publication";
 import type { DraftPhoto } from "@/lib/browser/draft";
@@ -24,6 +25,7 @@ import { Enquiry } from "./portfolio-view";
 
 interface Example {
   slug: string;
+  portfolioUrl: string;
   displayName: string;
   serviceArea: string;
   language: Locale;
@@ -42,17 +44,13 @@ export function ExampleFinder() {
   const [notice, setNotice] = useState<TextKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [consented, setConsented] = useState(false);
-  const [origin, setOrigin] = useState("");
   const controller = useRef<AbortController | null>(null);
   const t = (key: TextKey) => textFor(locale, key);
 
   useEffect(() => {
     const chosen = preferredLocale();
     rememberLocale(chosen);
-    queueMicrotask(() => {
-      setLocale(chosen);
-      setOrigin(window.location.origin);
-    });
+    queueMicrotask(() => setLocale(chosen));
     return () => controller.current?.abort();
   }, []);
 
@@ -251,7 +249,7 @@ export function ExampleFinder() {
           <div className="search-results">
             {results?.map((result) => {
               const { project } = result;
-              const href = "/p/" + result.slug;
+              const href = projectLink(result.portfolioUrl, project.id);
               return (
                 <article className="search-card" key={result.slug + project.id}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -285,18 +283,16 @@ export function ExampleFinder() {
                         : t("matchCategory")}
                     </p>
                     <div className="row">
-                      <a
-                        className="button secondary small"
-                        href={href + "#" + project.id}
-                      >
+                      <a className="button secondary small" href={href}>
                         {t("view")}
                       </a>
                       <Enquiry
                         name={project.title}
                         language={locale}
+                        contentLanguage={result.language}
                         contact={result.contact}
                         demo={result.demo}
-                        portfolioUrl={origin + href}
+                        portfolioUrl={href}
                       />
                     </div>
                   </div>

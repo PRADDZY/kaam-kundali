@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import { HttpError } from "./errors";
-import { isLoopback } from "./runtime";
+import { publicOrigin } from "./runtime";
 import { consumeRateWindow } from "./store";
 
 export { HttpError };
@@ -27,21 +27,8 @@ export function ownerCookie(value: string, age = SESSION_SECONDS) {
 }
 
 export function checkOrigin(request: Request) {
-  const configured = process.env.APP_ORIGIN;
-  const actual = request.headers.get("origin");
-  const development =
-    process.env.NODE_ENV !== "production" && !process.env.VERCEL;
-  const requestOrigin = new URL(request.url).origin;
-  const expected = configured
-    ? new URL(configured).origin
-    : development && isLoopback(requestOrigin)
-      ? requestOrigin
-      : null;
-
   if (
-    !expected ||
-    expected !== actual ||
-    (!development && !expected.startsWith("https://"))
+    request.headers.get("origin") !== publicOrigin(new URL(request.url).origin)
   ) {
     throw new HttpError(
       403,

@@ -3,10 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import { manifestSchema, projectSchema } from "@/lib/domain/publication";
 import { z } from "zod";
 import type { Database, PortfolioRow } from "./database-types";
-import { HttpError } from "./errors";
+import { HttpError, ownerNotFound, publicationConflict } from "./errors";
+import { storageConfiguration } from "./runtime";
 import type { Owner, Store } from "./types";
 
-const ownerColumns = "id,slug,current_version,status";
+export const ownerColumns = "id,slug,current_version,state_revision,status";
 const { displayName, serviceArea, language, contact, demo } =
   manifestSchema.shape;
 const profileSchema = z.strictObject({
@@ -28,14 +29,7 @@ const noFetchCache: typeof fetch = (input, init) => {
 let client: ReturnType<typeof createClient<Database>> | undefined;
 
 export function database() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key)
-    throw new HttpError(
-      503,
-      "Portfolio storage is unavailable.",
-      "STORAGE_UNAVAILABLE",
-    );
+  const { url, key } = storageConfiguration();
   return (client ??= createClient<Database>(url, key, {
     auth: {
       persistSession: false,
@@ -69,14 +63,8 @@ function requireResult<T>(
   result: { data: T; error: { message: string } | null },
   nullable = false,
 ): T {
-  if (result.error?.message === "KK_NOT_FOUND")
-    throw new HttpError(404, "Portfolio not found.", "OWNER_NOT_FOUND");
-  if (result.error?.message === "KK_CONFLICT")
-    throw new HttpError(
-      409,
-      "The published version changed. Refresh before publishing again.",
-      "VERSION_CONFLICT",
-    );
+  if (result.error?.message === "KK_NOT_FOUND") throw ownerNotFound();
+  if (result.error?.message === "KK_CONFLICT") throw publicationConflict();
   if (result.error?.message === "KK_UNKNOWN_ASSET")
     throw new HttpError(
       422,
@@ -94,20 +82,27 @@ function requireResult<T>(
 }
 
 export function ownerFromRow(
-  row: Pick<PortfolioRow, "id" | "slug" | "current_version" | "status">,
+  row: Pick<
+    PortfolioRow,
+    "id" | "slug" | "current_version" | "state_revision" | "status"
+  >,
 ): Owner {
   return {
     id: row.id,
     slug: row.slug,
     version: row.current_version,
+    stateRevision: row.state_revision,
     status: row.status,
   };
 }
 
 async function pruneStaleAssets(ownerId: string) {
-  const { data: stale, error } = await database().rpc("kk_mark_stale_assets", {
-    p_portfolio: ownerId,
-  });
+  const { data: stale, error } = await database().rpc(
+    "kk_mark_stale_assets_v2",
+    {
+      p_portfolio: ownerId,
+    },
+  );
   if (error || !stale?.length) return;
   const removed = await bucket().remove(
     stale.map((asset) => asset.storage_key),
@@ -181,8 +176,9 @@ export const liveStore: Store = {
     const rows = requireResult(
       await database()
         .from("kk_publications")
-        .select("version,manifest,created_at")
+        .select("version,manifest,created_at,kk_portfolios!inner(status)")
         .eq("portfolio_id", owner.id)
+        .neq("kk_portfolios.status", "deleting")
         .order("version", { ascending: false })
         .limit(25),
     );
@@ -193,10 +189,50 @@ export const liveStore: Store = {
     }));
   },
 
+  async ownerPublication(owner) {
+    const row = requireResult(
+      await database()
+        .rpc("kk_owner_publication_v2", { p_portfolio: owner.id })
+        .maybeSingle(),
+      true,
+    );
+    if (!row) throw ownerNotFound();
+    return {
+      version: row.version,
+      stateRevision: row.state_revision,
+      status: row.status,
+      manifest:
+        row.manifest === null ? null : manifestSchema.parse(row.manifest),
+    };
+  },
+
+  async readOwnerMedia(owner, assetId, expected) {
+    const row = requireResult(
+      await database()
+        .rpc("kk_owner_media_v2", {
+          p_portfolio: owner.id,
+          p_asset: assetId,
+          p_version: expected.version,
+          p_state_revision: expected.stateRevision,
+        })
+        .maybeSingle(),
+      true,
+    );
+    if (!row || row.status === "deleting") return null;
+    if (
+      row.version !== expected.version ||
+      row.state_revision !== expected.stateRevision
+    )
+      throw publicationConflict();
+    return row.storage_key
+      ? requireResult(await bucket().download(row.storage_key))
+      : null;
+  },
+
   async stageAsset(ownerId, image, assetId = randomUUID()) {
     const reserve = () =>
       database()
-        .rpc("kk_reserve_asset", {
+        .rpc("kk_reserve_asset_v2", {
           p_portfolio: ownerId,
           p_digest: image.digest,
           p_width: image.width,
@@ -234,54 +270,56 @@ export const liveStore: Store = {
         }
       }
       requireResult(
-        await database()
-          .from("kk_assets")
-          .update({ ready: true })
-          .eq("id", reservation.id)
-          .eq("portfolio_id", ownerId)
-          .eq("purging", false)
-          .select("id")
-          .single(),
+        await database().rpc("kk_finish_asset_v2", {
+          p_portfolio: ownerId,
+          p_asset: reservation.id,
+        }),
       );
     }
     return reservation.id;
   },
 
-  async publish(owner, { expectedVersion, idempotencyKey, manifest }) {
-    await pruneStaleAssets(owner.id);
-    const version = requireResult(
-      await database().rpc("kk_publish", {
-        p_portfolio: owner.id,
-        p_expected: expectedVersion,
-        p_key: idempotencyKey,
-        p_manifest: manifest,
-      }),
-    );
-    return { ...owner, version, status: "published" };
-  },
-
-  async withdraw(owner) {
+  async publish(
+    owner,
+    { expectedVersion, expectedStateRevision, idempotencyKey, manifest },
+  ) {
     const row = requireResult(
       await database()
-        .from("kk_portfolios")
-        .update({ status: "withdrawn" })
-        .eq("id", owner.id)
-        .neq("status", "deleting")
-        .select(ownerColumns)
-        .maybeSingle(),
-      true,
+        .rpc("kk_publish_v2", {
+          p_portfolio: owner.id,
+          p_expected: expectedVersion,
+          p_expected_state_revision: expectedStateRevision,
+          p_key: idempotencyKey,
+          p_manifest: manifest,
+        })
+        .single(),
     );
-    if (!row)
-      throw new HttpError(404, "Portfolio not found.", "OWNER_NOT_FOUND");
+    await pruneStaleAssets(owner.id);
     return ownerFromRow(row);
   },
 
-  async deletePortfolio(owner) {
-    const hidden = await database()
-      .from("kk_portfolios")
-      .update({ status: "deleting" })
-      .eq("id", owner.id);
-    if (hidden.error) throw storageError();
+  async withdraw(owner, expectedStateRevision) {
+    const row = requireResult(
+      await database()
+        .rpc("kk_withdraw_v2", {
+          p_portfolio: owner.id,
+          p_expected_state_revision: expectedStateRevision,
+        })
+        .single(),
+    );
+    return ownerFromRow(row);
+  },
+
+  async deletePortfolio(owner, expectedStateRevision) {
+    const hidden = requireResult(
+      await database()
+        .rpc("kk_begin_delete_v2", {
+          p_portfolio: owner.id,
+          p_expected_state_revision: expectedStateRevision,
+        })
+        .single(),
+    );
+    const pending = { deleted: false as const, owner: ownerFromRow(hidden) };
     const batchSize = 100;
     const assets = await database()
       .from("kk_assets")
@@ -289,8 +327,8 @@ export const liveStore: Store = {
       .eq("portfolio_id", owner.id)
       .order("id")
       .limit(batchSize + 1);
-    if (assets.error) return false;
-    // In-flight uploads can finish after withdrawal; give their bounded requests time to settle before removal.
+    if (assets.error) return pending;
+    // Let uploads reserved before the deletion transition settle before removal.
     const activeAfter = Date.now() - 90_000;
     const batch = assets.data.slice(0, batchSize);
     if (
@@ -301,12 +339,12 @@ export const liveStore: Store = {
           Date.parse(asset.reserved_at) > activeAfter,
       )
     )
-      return false;
+      return pending;
     if (batch.length) {
       const removed = await bucket().remove(
         batch.map((asset) => asset.storage_key),
       );
-      if (removed.error) return false;
+      if (removed.error) return pending;
       const cleared = await database()
         .from("kk_assets")
         .delete()
@@ -315,14 +353,12 @@ export const liveStore: Store = {
           "id",
           batch.map((asset) => asset.id),
         );
-      if (cleared.error || assets.data.length > batchSize) return false;
+      if (cleared.error || assets.data.length > batchSize) return pending;
     }
-    const deleted = await database()
-      .from("kk_portfolios")
-      .delete()
-      .eq("id", owner.id)
-      .eq("status", "deleting");
-    return !deleted.error;
+    const deleted = await database().rpc("kk_finish_delete_v2", {
+      p_portfolio: owner.id,
+    });
+    return deleted.data === true ? { deleted: true } : pending;
   },
 
   async readPublication(slug) {
@@ -379,7 +415,7 @@ export const liveStore: Store = {
       .order("version", { ascending: false })
       .limit(1)
       .maybeSingle();
-    return !error && (data?.version ?? 0) >= 1;
+    return !error && (data?.version ?? 0) >= 2;
   },
 
   async consumeRateWindow(

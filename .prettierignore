@@ -7,4 +7,7 @@ test-results
 package-lock.json
 next-env.d.ts
 kaam_kundali_build_plan.md
+kaam_kundali_upgrade_specification*.md
+/docs/demo/linkedin.md
+/linked.md
 supabase/migrations

@@ -1,14 +1,19 @@
 import { json } from "@/lib/server/http";
+import { publicOrigin } from "@/lib/server/runtime";
 import { store } from "@/lib/server/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   const commit = process.env.RELEASE_SHA ?? "local";
-  const schemaCompatible = await store()
-    .checkSchema()
-    .catch(() => false);
+  let schemaCompatible = false;
+  try {
+    publicOrigin(new URL(request.url).origin);
+    schemaCompatible = await store().checkSchema();
+  } catch {
+    // Runtime configuration and storage failures both make the release unavailable.
+  }
   return json(
     {
       status: schemaCompatible ? "ok" : "unavailable",

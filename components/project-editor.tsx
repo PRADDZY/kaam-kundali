@@ -16,9 +16,11 @@ import {
 import {
   isConfirmedPair,
   isReviewable,
+  photoIdentity,
   type DraftPhoto,
   type DraftProject,
 } from "@/lib/browser/draft";
+import { ReadAloud } from "./read-aloud";
 
 export interface PhotoActions {
   onMove: (photo: string, project: string) => void;
@@ -50,6 +52,7 @@ export function PhotoTile({
   onSplitSelection,
 }: PhotoTileProps) {
   const t = (key: TextKey) => textFor(locale, key);
+  const clarification = photo.suggestion?.ambiguity?.trim();
   return (
     <article className="photo-tile">
       {/* A local data URL is used for sanitized private thumbnails. */}
@@ -68,12 +71,17 @@ export function PhotoTile({
         )}
         {photo.suggestion?.caption && (
           <p className="muted">
-            {t("context")} {photo.suggestion.caption}
+            {t("context")}{" "}
+            <span lang={photo.suggestionLanguage}>
+              {photo.suggestion.caption}
+            </span>
           </p>
         )}
-        {photo.suggestion?.disposition === "review" && (
-          <p>{photo.suggestion.ambiguity || t("sameProject")}</p>
-        )}
+        {clarification ? (
+          <p lang={photo.suggestionLanguage}>{clarification}</p>
+        ) : photo.suggestion?.disposition === "review" ? (
+          <p>{t("sameProject")}</p>
+        ) : null}
         {photo.suggestion?.disposition === "exclude" && (
           <p>{t("privateSuggestion")}</p>
         )}
@@ -144,6 +152,7 @@ export function PhotoTile({
 
 export function ProjectEditor({
   locale,
+  contentLanguage,
   demo,
   project,
   photos,
@@ -157,6 +166,7 @@ export function ProjectEditor({
   ...photoActions
 }: {
   locale: Locale;
+  contentLanguage: Locale;
   demo: boolean;
   project: DraftProject;
   photos: DraftPhoto[];
@@ -178,9 +188,18 @@ export function ProjectEditor({
     setError(false);
     onEdit(project.id, changes);
   };
-  const publicPhotos = photos.filter((photo) =>
-    project.publicIds.includes(photo.id),
+  const publicPhotos = photos.filter(
+    (photo) => !photo.private && project.publicIds.includes(photo.id),
   );
+  const hasPair = Boolean(project.before || project.after);
+  const beforePhoto = publicPhotos.find(({ id }) => id === project.before);
+  const afterPhoto = publicPhotos.find(({ id }) => id === project.after);
+  const canConfirmPair = Boolean(
+    beforePhoto &&
+    afterPhoto &&
+    photoIdentity(beforePhoto) !== photoIdentity(afterPhoto),
+  );
+  const canApprove = isReviewable(project, photos);
   const includedSplit = splitSelection.filter((id) =>
     project.photoIds.includes(id),
   );
@@ -193,8 +212,10 @@ export function ProjectEditor({
   ];
   return (
     <details className="project-editor" open>
-      <summary>
-        <span>{project.title || t("project")}</span>
+      <summary id={"draft-project-" + project.id}>
+        <span lang={project.title ? contentLanguage : undefined}>
+          {project.title || t("project")}
+        </span>
         <span
           className={project.approved ? "status-pill complete" : "status-pill"}
         >
@@ -210,6 +231,7 @@ export function ProjectEditor({
           <label>
             {t("title")}
             <input
+              lang={contentLanguage}
               maxLength={100}
               value={project.title}
               onChange={(event) => update({ title: event.target.value })}
@@ -233,6 +255,7 @@ export function ProjectEditor({
           <label className="wide">
             {t("description")}
             <textarea
+              lang={contentLanguage}
               maxLength={560}
               rows={3}
               value={project.description}
@@ -264,6 +287,21 @@ export function ProjectEditor({
             />
           </label>
         </div>
+        {(project.title.trim() ||
+          project.description.trim() ||
+          project.role) && (
+          <ReadAloud
+            language={contentLanguage}
+            interfaceLanguage={locale}
+            content={[
+              project.title.trim(),
+              project.description.trim(),
+              project.role && roleText(contentLanguage, project.role),
+            ]
+              .filter(Boolean)
+              .join(". ")}
+          />
+        )}
         {suggestDates.length > 0 && (
           <p className="row">
             <span>{t("sourceDate")}</span>
@@ -332,39 +370,65 @@ export function ProjectEditor({
             ))}
           </div>
         )}
-        {publicPhotos.length >= 2 && (
+        {(new Set(publicPhotos.map(photoIdentity)).size >= 2 || hasPair) && (
           <fieldset className="form-grid">
             <legend>{t("beforeAfter")}</legend>
-            {(["before", "after"] as const).map((which) => (
-              <label key={which}>
-                {t(which)}
-                <select
-                  value={project[which]}
-                  onChange={(event) => update({ [which]: event.target.value })}
-                >
-                  <option value="">{t("noPair")}</option>
-                  {publicPhotos.map((photo) => (
-                    <option value={photo.id} key={photo.id}>
-                      {photo.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            {project.before &&
-              project.after &&
-              project.before !== project.after && (
-                <label className="check wide">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(project.confirmedPair)}
+            {(["before", "after"] as const).map((which) => {
+              const other = which === "before" ? afterPhoto : beforePhoto;
+              return (
+                <label key={which}>
+                  {t(which)}
+                  <select
+                    value={project[which]}
                     onChange={(event) =>
-                      update({ confirmedPair: event.target.checked })
+                      update({ [which]: event.target.value })
                     }
-                  />
-                  {t("confirmPair")}
+                  >
+                    <option value="">{t("noPair")}</option>
+                    {publicPhotos.map((photo) => (
+                      <option
+                        value={photo.id}
+                        key={photo.id}
+                        disabled={Boolean(
+                          other &&
+                          photoIdentity(photo) === photoIdentity(other),
+                        )}
+                      >
+                        {photo.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              )}
+              );
+            })}
+            {canConfirmPair && (
+              <label className="check wide">
+                <input
+                  type="checkbox"
+                  checked={Boolean(project.confirmedPair)}
+                  onChange={(event) =>
+                    update({ confirmedPair: event.target.checked })
+                  }
+                />
+                {t("confirmPair")}
+              </label>
+            )}
+            {hasPair && (
+              <div className="row wide">
+                <button
+                  type="button"
+                  className="button small secondary"
+                  onClick={() =>
+                    update({ before: "", after: "", confirmedPair: false })
+                  }
+                >
+                  {t("clearPair")}
+                </button>
+                {!isConfirmedPair(project, photos) && !error && (
+                  <p className="muted">{t("pairError")}</p>
+                )}
+              </div>
+            )}
           </fieldset>
         )}
         <label className="check">
@@ -375,10 +439,10 @@ export function ProjectEditor({
           />
           {t("acknowledge")}
         </label>
-        {error && (
+        {error && !canApprove && (
           <p className="error-text" role="alert">
             {t(
-              (project.before || project.after) && !isConfirmedPair(project)
+              hasPair && !isConfirmedPair(project, photos)
                 ? "pairError"
                 : "reviewError",
             )}
@@ -390,7 +454,7 @@ export function ProjectEditor({
             className="button primary"
             disabled={project.approved}
             onClick={() => {
-              if (!isReviewable(project)) {
+              if (!canApprove) {
                 setError(true);
                 return;
               }

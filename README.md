@@ -1,57 +1,71 @@
 # Kaam Kundali
 
-Kaam Kundali is a KAAM-SETU prototype for local skilled and semi-skilled workers. A worker selects photos, organizes them into projects, describes their contribution, and publishes the examples they approve. Customers can browse by trade and prepare a work enquiry about a specific example.
+Kaam Kundali turns selected work photos into a portfolio the contributor can review and publish. Customers browse relevant examples and prepare an enquiry about a specific project. [Live application](https://kaam-kundali.vercel.app/) · [Source](https://github.com/PRADDZY/kaam-kundali)
 
-## Use the application
+## Chosen Vertical and Persona
 
-1. Choose JPEG, PNG or WebP photos, or open the fictional sample. A selection can contain up to 20 files, 10 MiB per original and 60 MiB total.
-2. Create or correct project groups. Choose a trade, describe your contribution and select the photos you want to share.
-3. Approve each project, preview the portfolio and publish. Save the private recovery code at creation. Use it to restore access on another device.
-4. Open the public link from a separate browser session. In **Find examples**, choose a trade, open an example and prepare an enquiry. WhatsApp opens with a draft that the customer controls. Fictional examples show the message in the app.
-5. Use **Remove from public view** to hide the page, approved media and search entries. Deleting stored content also removes the app’s copies. Copies already downloaded may remain with viewers.
+**KAAM-SETU.** The contributor is a local skilled or semi-skilled worker with work photos spread across a phone gallery. The customer wants to inspect examples in the relevant trade and contact the worker about a particular project. The fictional sample is set in Pune.
 
-Organisation, review, publication, category search and contact work without Gemini. With Gemini enabled and explicit consent, the app suggests categories, observational captions and groupings from bounded thumbnails. Review remains with the contributor. The bundled sample uses fictional work and saved suggestions identified in the interface. Arbitrary photos use live suggestions when available or the manual workflow.
+## Approach and Logic
 
-## Local setup
+With consent, Gemini can suggest groups, captions, categories, and clarifying questions from bounded thumbnails. The app validates that output. The worker chooses the grouping and contribution role, reviews selected images, and approves the public preview. Category and tag matching help customers find examples.
 
-Use the Node version in [.node-version](.node-version). Install with `npm ci`. Copy `.env.example` to `.env.local` and point it at a development Supabase project. Apply the numbered SQL in `supabase/migrations` in order using the authenticated Supabase CLI or the project SQL editor. Run `npm run seed:demo` to create the labeled sample portfolio, then run `npm run dev -- --hostname 127.0.0.1` and open the configured origin.
+| Context                                                      | Application response                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| A photo may belong to another project                        | Show the clarification beside the photo and offer a move control.                     |
+| The worker edits grouping, contribution, or public selection | Preserve the edit and invalidate the affected project approval.                       |
+| A worker marks a photo private                               | Exclude it from the proposed preview and identify any effect on the next publication. |
+| AI is unavailable for a fresh selection                      | Keep manual grouping and review available.                                            |
+| A customer photo is ambiguous                                | Let the customer select or correct the category.                                      |
+| Owner or publication state has changed                       | Stop the operation and require review of the current state.                           |
 
-| Variable                              | Use                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------------------- |
-| `APP_ORIGIN`                          | Exact URL origin for owner requests and public links, such as `http://127.0.0.1:3000` |
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Supabase project URL and server-only privileged key                                   |
-| `GEMINI_ENABLED`                      | Set to `1` to enable live AI and `0` for manual mode                                  |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`      | Server-only key and the configured model ID. The default is `gemini-3.5-flash-lite`   |
-| `RELEASE_SHA`                         | Exact release commit injected by GitHub Actions                                       |
+## How the Solution Works
 
-Run the same quality checks used in CI.
+1. Select JPEG, PNG, or WebP photos, or open the labeled fictional sample. Each selection supports up to 20 files, 10 MiB per file, and 60 MiB total.
+2. Review the groups, move ambiguously placed photos, and specify your contribution. Choose public images and approve each project.
+3. Prepare the final preview. It uses privately staged images and shows which projects or photos the update would omit. Confirm **Publish portfolio** to make that version public.
+4. Open the public link or choose **Find examples** to browse by trade and prepare an enquiry. The message links to the chosen project. Fictional profiles and profiles without contact information show a draft in the app.
+5. Save the private recovery code. On another device, recover the owner session and choose **Restore latest publication** to start editing its approved content. Use **Remove from public view** to hide the current public page, images, and search entries.
 
-```sh
-npm run format:check
-npm run lint
-npm run typecheck
-npm test
-npx playwright install chromium
-npm run test:e2e
-```
+### Setup
 
-The browser tests start their own local server and use generated test images and isolated storage. A local production build can be checked with `npm run build`. The production release workflow builds once through Vercel.
+Use the Node version in [.node-version](.node-version) and install with `npm ci`. Copy `.env.example` to `.env.local`. Apply the numbered migrations to a development Supabase project, then run `npm run seed:demo` and start the app with `npm run dev -- --hostname 127.0.0.1`.
 
-## Architecture and evidence
+| Variable                                           | Use                                                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `APP_ORIGIN`                                       | Canonical origin for requests and public links. Use http://127.0.0.1:3000 for local development. |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY`              | Supabase project URL and server-only privileged key.                                             |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | Optional live Gemini settings. Set GEMINI_ENABLED=0 for manual operation.                        |
+| `RELEASE_SHA`                                      | Commit identifier supplied by GitHub Actions.                                                    |
 
-- The App Router UI keeps private drafts in IndexedDB. Originals stay in browser memory. Bounded derivatives carry the approved visual content. Browser clearing removes device-local drafts.
-- Strict TypeScript and shared Zod contracts define categories, contribution roles and publication payloads. Isolated domain, server and browser checks exercise the release-critical behavior.
-- The server validates image bytes and re-encodes approved images before upload. Supabase keeps the bucket private and changes the published snapshot in a database transaction. Public page, search and media handlers use the current version.
-- Text and images show examples and the worker’s account of their role. A photo, its metadata or an AI suggestion provides no certification of identity, skill, authorship or repair outcome.
-- Live analysis forwards consented metadata-free thumbnails. Customer query photos are transient in the application. Contributor corrections invalidate stale suggestions. Exact-byte duplicates warn the contributor without silently removing choices.
-- Keyboard controls support grouping and review. The core interface supports English, Marathi and Hindi. Before/after requires contributor confirmation. Read-aloud depends on an installed voice for the selected language.
+Install Chromium with `npx playwright install chromium` and run `npm run check`. The check runs formatting, lint, strict types, Vitest, and Playwright. The browser suite uses isolated fixture storage. Run `npm run build` to verify production compilation locally.
 
-## Production setup and recovery
+### Architecture and validation
 
-1. Use dedicated Supabase and Vercel projects. Apply the numbered schema changes explicitly. Run `npm run seed:demo -- --verify-storage` to check the migration and a private upload, read and removal. Run `npm run seed:demo` to publish the smoke fixture. Add the separate tiling example with `npm run seed:demo -- --extras` after verifying the core release.
-2. Configure production app environment values in Vercel. Keep Git-triggered deploys disabled. In GitHub, configure repository variables `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` and `PRODUCTION_URL`, plus the secret `VERCEL_TOKEN`. Set the optional `VERCEL_AUTOMATION_BYPASS` secret if candidate protection requires it. Set `DEPLOY_ENABLED` to `true` once production is configured. The quality checks run on `main` during bootstrap.
-3. Follow the run in [GitHub Actions](https://github.com/PRADDZY/kaam-kundali/actions). The workflow verifies the public single-branch repository and its size, runs quality and security checks, builds a production candidate, verifies its commit, schema and sample, then promotes and checks the public production URL.
-4. If promotion times out, inspect Vercel promotion status and the live health response before retrying. The run summary records the previous deployment. Use `vercel rollback <deployment-id>` when the previous deployment remains schema-compatible, then verify the public URL and restored commit. Migrations are deliberate operations with compatibility across the rollback window.
+IndexedDB stores owner-bound drafts and local previews. App Router handlers check the session and intended portfolio before processing owner requests. Supabase serializes publication and withdrawal on the portfolio row and keeps image assets in a private bucket. Public media and search resolve through the current published snapshot.
+
+| Criterion         | Evidence                                                                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code quality      | Draft transformations, shared request contracts, and atomic lifecycle functions. [Draft logic](lib/browser/draft.ts) · [Database migrations](supabase/migrations) |
+| Problem alignment | Review, publish, discover, and prepare an enquiry in the worker-to-customer browser journey. [Browser suite](tests/e2e)                                           |
+| Security          | Owner-context checks, private assets, withdrawal, and rejected stale requests. [Server tests](tests/server.test.ts)                                               |
+| Efficiency        | Bounded image processing and per-batch AI analysis. [Image processing](lib/server/images.ts) · [AI contracts](lib/ai/contracts.ts)                                |
+| Testing           | Isolated tests and signed-out release smoke checks cover different boundaries. [Workflow](.github/workflows/ci-cd.yml) · [Release checks](scripts/smoke.mjs)      |
+| Accessibility     | Keyboard grouping and review controls, language selection, and audio fallback. [Project editor](components/project-editor.tsx)                                    |
+
+GitHub Actions records quality checks, candidate verification, promotion, and the commit observed at the public URL. CI-only mode also compiles the application. Deployment mode builds once and promotes the tested candidate through Vercel. Apply lifecycle migrations explicitly and verify the hosted schema and public reads. The run summary records the previous deployment, which can still serve public reads after the publication migration. Owner writes require a deployment that uses the new revision contract. [Release history](https://github.com/PRADDZY/kaam-kundali/actions) · [Public health](https://kaam-kundali.vercel.app/api/health)
+
+Database and private image storage can be checked against an authorized project with `npm run seed:demo -- --verify-storage`. A deployed browser check exercises real publication, a separate customer session, discovery, and withdrawal. The earlier production baseline demonstrated this flow with Gemini disabled. [Baseline release](https://github.com/PRADDZY/kaam-kundali/actions/runs/47628803972)
+
+For an authorized production check, set `KAAM_E2E_PRODUCTION_URL` to the public HTTPS origin and run `npm run test:e2e`. The production journey creates and deletes a disposable portfolio. Cross-owner fixture tests run locally.
+
+## Assumptions and Limitations
+
+- Demo profiles and images are fictional. The sample shows saved suggestions. Its provenance is documented with the fixtures. [Demo fixtures](fixtures/README.md)
+- Photos and captions describe examples and the contributor's statement. They provide no independent evidence of identity, skill, authorship, or repair success.
+- Live Gemini grouping runs in independent batches of up to six images. Contributors can merge related groups across batches. The manual workflow is available without a provider key.
+- Restoration covers the latest approved snapshot, including withdrawn portfolios available to their owner. Unpublished drafts and originals stay on their original device. Withdrawal stops fresh requests through the app. Copies already downloaded can remain with viewers.
+- Read-aloud uses an installed voice for the supported language. English, Marathi, and Hindi remain available as interface languages.
 
 ## Submission
 

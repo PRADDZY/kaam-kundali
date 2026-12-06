@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { digest, HttpError, ownerToken, SESSION_SECONDS } from "./http";
+import {
+  digest,
+  HttpError,
+  ownerToken,
+  readJson,
+  SESSION_SECONDS,
+} from "./http";
 import { store } from "./store";
 import type { Owner } from "./types";
 
@@ -19,11 +25,29 @@ const secret = () => randomBytes(32).toString("base64url");
 const expiration = () =>
   new Date(Date.now() + SESSION_SECONDS * 1_000).toISOString();
 
-export function ownerState({ slug, status, version }: Owner) {
-  return { slug, status, version };
+const lifecycleRequest = z.strictObject({
+  expectedStateRevision: z.int32().nonnegative(),
+});
+
+export async function readExpectedStateRevision(request: Request) {
+  const body = lifecycleRequest.safeParse(await readJson(request, 1024));
+  if (!body.success)
+    throw new HttpError(
+      422,
+      "Refresh the portfolio and confirm this action again.",
+      "INVALID_STATE_REVISION",
+    );
+  return body.data.expectedStateRevision;
 }
 
-export async function requireOwner(request: Request) {
+export function ownerState({ slug, status, version, stateRevision }: Owner) {
+  return { slug, status, version, stateRevision };
+}
+
+export async function requireOwner(
+  request: Request,
+  { allowMissingContext = false } = {},
+) {
   const token = ownerToken(request);
   const owner = token && (await store().getOwner(digest(token)));
   if (!owner)
@@ -31,6 +55,13 @@ export async function requireOwner(request: Request) {
       404,
       "No portfolio is open on this device.",
       "OWNER_NOT_FOUND",
+    );
+  const expected = request.headers.get("x-expected-portfolio-slug");
+  if (expected !== owner.slug && !(allowMissingContext && expected === null))
+    throw new HttpError(
+      409,
+      "A different portfolio is open. Reopen the intended portfolio to continue.",
+      "OWNER_CONTEXT_CONFLICT",
     );
   return owner;
 }

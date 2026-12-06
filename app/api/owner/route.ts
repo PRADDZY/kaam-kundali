@@ -19,7 +19,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
-  return handleApi(async () => json(ownerState(await requireOwner(request))));
+  return handleApi(async () =>
+    json(
+      ownerState(await requireOwner(request, { allowMissingContext: true })),
+    ),
+  );
 }
 
 export function POST(request: Request) {

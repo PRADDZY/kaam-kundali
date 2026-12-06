@@ -271,15 +271,11 @@ const copy = {
     "हा पोर्टफोलिओ आणि साठवलेले फोटो हटवायचे?",
     "यह पोर्टफोलियो और उसकी संग्रहीत तस्वीरें हटाएँ?",
   ],
-  clear: [
-    "Clear this device",
-    "या उपकरणावरचा मसुदा काढा",
-    "इस उपकरण का मसौदा हटाएँ",
-  ],
+  clear: ["Clear current draft", "सध्याचा मसुदा काढा", "मौजूदा मसौदा हटाएँ"],
   clearNote: [
-    "Clear the private draft stored on this device?",
-    "या उपकरणाचा खाजगी मसुदा काढायचा?",
-    "इस उपकरण का निजी मसौदा हटाएँ?",
+    "Clear the current draft and keep a copy in the archive on this device?",
+    "सध्याचा मसुदा काढून त्याची प्रत या उपकरणावरील संग्रहात ठेवायची?",
+    "मौजूदा मसौदा हटाएँ और उसकी एक प्रति इस डिवाइस की संग्रह सूची में रखें?",
   ],
   localDraft: [
     "Your private draft stays on this device.",
@@ -406,6 +402,175 @@ const copy = {
     "Loading your draft…",
     "तुमचा मसुदा उघडत आहे…",
     "आपका मसौदा खुल रहा है…",
+  ],
+  clearPair: ["Clear comparison", "तुलना काढा", "तुलना हटाएँ"],
+  projectsReady: ["ready to publish", "प्रकाशनासाठी तयार", "प्रकाशन के लिए तैयार"],
+  projectsNeedReview: ["still need review", "अजून तपासायचे", "अभी समीक्षा बाकी है"],
+  unpublishedChanges: [
+    "Unpublished draft changes.",
+    "मसुद्यात अप्रकाशित बदल आहेत.",
+    "मसौदे में अप्रकाशित बदलाव हैं।",
+  ],
+  publishedUnchanged: [
+    "Visitors still see the published version.",
+    "अभ्यागतांना अजून प्रकाशित आवृत्ती दिसते.",
+    "आगंतुकों को अभी प्रकाशित संस्करण दिखता है।",
+  ],
+  publicStatus: ["Public status", "सार्वजनिक स्थिती", "सार्वजनिक स्थिति"],
+  notPublished: ["Unpublished", "अप्रकाशित", "अप्रकाशित"],
+  statusUnavailable: ["Unavailable", "उपलब्ध नाही", "उपलब्ध नहीं"],
+  refreshOwner: [
+    "Refresh portfolio status",
+    "पोर्टफोलिओची स्थिती पुन्हा तपासा",
+    "पोर्टफोलियो की स्थिति फिर जाँचें",
+  ],
+  contentLanguage: [
+    "Portfolio content language",
+    "पोर्टफोलिओच्या मजकुराची भाषा",
+    "पोर्टफोलियो की सामग्री की भाषा",
+  ],
+  manualDraft: ["Manual grouping", "स्वतः केलेले गट", "खुद बनाए गए समूह"],
+  ownerWorking: [
+    "Working on your portfolio…",
+    "पोर्टफोलिओवर प्रक्रिया सुरू आहे…",
+    "आपके पोर्टफोलियो पर काम चल रहा है…",
+  ],
+  privateWorkCanceled: [
+    "Private preparation canceled. Public availability stays the same.",
+    "खाजगी तयारी रद्द झाली. सार्वजनिक उपलब्धतेत बदल झाला नाही.",
+    "निजी तैयारी रद्द हुई। सार्वजनिक उपलब्धता पहले जैसी है।",
+  ],
+  preparePreview: [
+    "Prepare final preview",
+    "अंतिम पूर्वदृश्य तयार करा",
+    "अंतिम पूर्वावलोकन तैयार करें",
+  ],
+  finalPreviewLabel: [
+    "Final public preview",
+    "अंतिम सार्वजनिक पूर्वदृश्य",
+    "अंतिम सार्वजनिक पूर्वावलोकन",
+  ],
+  stagePrivately: [
+    "Preparing the final preview uploads your approved photos privately. Review the final version before publishing.",
+    "अंतिम पूर्वदृश्यासाठी मंजूर फोटो खाजगीपणे अपलोड केले जातात. प्रकाशित करण्यापूर्वी अंतिम आवृत्ती तपासा.",
+    "अंतिम पूर्वावलोकन के लिए स्वीकृत तस्वीरें निजी रूप से अपलोड होती हैं। प्रकाशित करने से पहले अंतिम संस्करण की समीक्षा करें।",
+  ],
+  combinedFinalPhotos: [
+    "Some selected photos became identical after processing. The preview now shows the distinct photos you can publish.",
+    "प्रक्रियेनंतर काही निवडलेले फोटो एकसारखे झाले. आता पूर्वदृश्यात प्रकाशित करता येणारे वेगवेगळे फोटो दिसतात.",
+    "प्रोसेसिंग के बाद कुछ चुनी हुई तस्वीरें एक जैसी हो गईं। अब पूर्वावलोकन में प्रकाशित की जा सकने वाली अलग तस्वीरें दिखती हैं।",
+  ],
+  collapsedComparison: [
+    "The two comparison photos became identical after processing. The final preview shows a single photo for",
+    "प्रक्रियेनंतर तुलनेतील दोन्ही फोटो एकसारखे झाले. अंतिम पूर्वदृश्यात या प्रकल्पासाठी एकच फोटो दिसतो",
+    "प्रोसेसिंग के बाद तुलना की दोनों तस्वीरें एक जैसी हो गईं। अंतिम पूर्वावलोकन में इस प्रोजेक्ट के लिए एक तस्वीर दिखती है",
+  ],
+  reviewAffected: [
+    "Review affected projects",
+    "बदललेले प्रकल्प तपासा",
+    "बदले हुए प्रोजेक्ट की समीक्षा करें",
+  ],
+  comparisonUnavailable: [
+    "A full comparison with the published version is unavailable. Review the proposed portfolio below.",
+    "प्रकाशित आवृत्तीशी पूर्ण तुलना उपलब्ध नाही. खाली प्रस्तावित पोर्टफोलिओ तपासा.",
+    "प्रकाशित संस्करण से पूरी तुलना उपलब्ध नहीं है। नीचे प्रस्तावित पोर्टफोलियो की समीक्षा करें।",
+  ],
+  publicationOmissions: [
+    "Changes to the public portfolio",
+    "सार्वजनिक पोर्टफोलिओमधील बदल",
+    "सार्वजनिक पोर्टफोलियो में बदलाव",
+  ],
+  omittedProject: ["Project omitted", "प्रकल्प वगळला", "प्रोजेक्ट हटेगा"],
+  omittedPhotos: [
+    "public photos removed from",
+    "सार्वजनिक फोटो या प्रकल्पातून काढले जातील",
+    "सार्वजनिक तस्वीरें इस प्रोजेक्ट से हटेंगी",
+  ],
+  changedContact: [
+    "The public contact will change.",
+    "सार्वजनिक संपर्क बदलेल.",
+    "सार्वजनिक संपर्क बदल जाएगा।",
+  ],
+  ownerContextChanged: [
+    "The active portfolio changed. Review the current workspace before trying again.",
+    "सक्रिय पोर्टफोलिओ बदलला. पुन्हा प्रयत्न करण्यापूर्वी सध्याचे कार्यक्षेत्र तपासा.",
+    "सक्रिय पोर्टफोलियो बदल गया। फिर कोशिश करने से पहले मौजूदा कार्यक्षेत्र की समीक्षा करें।",
+  ],
+  accessRecovered: [
+    "Management access recovered.",
+    "व्यवस्थापनाचा ताबा परत मिळाला.",
+    "प्रबंधन का एक्सेस वापस मिला।",
+  ],
+  recoveryFailed: [
+    "Recovery did not finish. Check your code and try again.",
+    "ताबा परत मिळाला नाही. कोड तपासून पुन्हा प्रयत्न करा.",
+    "रिकवरी पूरी नहीं हुई। कोड जाँचें और फिर कोशिश करें।",
+  ],
+  recoverAccessNote: [
+    "Recovery gives you management access. To edit a publication on this device, choose Restore latest publication after recovering access.",
+    "कोडने पोर्टफोलिओचा ताबा मिळतो. या उपकरणावर प्रकाशन संपादित करण्यासाठी ताबा मिळाल्यावर शेवटचे प्रकाशन परत आणा.",
+    "कोड से प्रबंधन का एक्सेस मिलता है। इस डिवाइस पर प्रकाशन संपादित करने के लिए एक्सेस वापस पाने के बाद नवीनतम प्रकाशन लौटाएँ।",
+  ],
+  noEditableDraft: [
+    "No editable draft on this device",
+    "या उपकरणावर संपादित करता येणारा मसुदा नाही",
+    "इस डिवाइस पर संपादन योग्य मसौदा नहीं है",
+  ],
+  restoreAvailable: [
+    "Restore the latest published content and photos here, even if the portfolio is hidden. Original photos and unpublished edits stay on the device where you made them.",
+    "पोर्टफोलिओ लपवला असला तरी शेवटचा प्रकाशित मजकूर आणि फोटो येथे परत आणा. मूळ फोटो आणि अप्रकाशित बदल ज्या उपकरणावर केले तिथेच राहतात.",
+    "पोर्टफोलियो छिपा हो तब भी नवीनतम प्रकाशित सामग्री और तस्वीरें यहाँ लौटाएँ। मूल तस्वीरें और अप्रकाशित बदलाव उसी डिवाइस पर रहते हैं जहाँ वे बनाए गए थे।",
+  ],
+  restoreLatest: [
+    "Restore latest publication",
+    "शेवटचे प्रकाशन परत आणा",
+    "नवीनतम प्रकाशन लौटाएँ",
+  ],
+  restoreFailed: [
+    "Could not restore the publication. Your current draft is still available.",
+    "प्रकाशन परत आणता आले नाही. तुमचा सध्याचा मसुदा उपलब्ध आहे.",
+    "प्रकाशन वापस नहीं आ सका। आपका मौजूदा मसौदा अभी उपलब्ध है।",
+  ],
+  restoredDraft: [
+    "Publication restored as a private draft. Review and approve projects before publishing an update.",
+    "प्रकाशन खाजगी मसुदा म्हणून परत आले. नवे प्रकाशन करण्यापूर्वी प्रकल्प तपासा आणि मंजूर करा.",
+    "प्रकाशन निजी मसौदे के रूप में वापस आया। अपडेट प्रकाशित करने से पहले प्रोजेक्ट की समीक्षा और स्वीकृति दें।",
+  ],
+  replaceLocalDraft: [
+    "Open this draft and keep your current draft in the archive on this device?",
+    "हा मसुदा उघडून सध्याचा मसुदा या उपकरणावरील संग्रहात ठेवायचा?",
+    "यह मसौदा खोलें और मौजूदा मसौदा इस डिवाइस की संग्रह सूची में रखें?",
+  ],
+  archivedDrafts: [
+    "Archived drafts on this device",
+    "या उपकरणावरील संग्रहित मसुदे",
+    "इस डिवाइस पर संग्रहित मसौदे",
+  ],
+  openArchivedDraft: [
+    "Open archived draft",
+    "संग्रहित मसुदा उघडा",
+    "संग्रहित मसौदा खोलें",
+  ],
+  separateDraft: [
+    "A separate draft is saved on this device. Choose whether to use it here.",
+    "या उपकरणावर वेगळा मसुदा जतन केला आहे. तो इथे वापरायचा का ते ठरवा.",
+    "इस डिवाइस पर एक अलग मसौदा सहेजा गया है। चुनें कि उसे यहाँ इस्तेमाल करना है या नहीं।",
+  ],
+  useUnbound: [
+    "Use unbound draft",
+    "जोडलेला नसलेला मसुदा वापरा",
+    "बिना जुड़े मसौदे का इस्तेमाल करें",
+  ],
+  useLegacy: ["Use legacy draft", "जुना मसुदा वापरा", "पुराना मसौदा इस्तेमाल करें"],
+  draftOpened: [
+    "Local draft opened.",
+    "या उपकरणावरील मसुदा उघडला.",
+    "डिवाइस का मसौदा खुल गया।",
+  ],
+  retryDelete: [
+    "Retry deleting stored content",
+    "साठवलेला मजकूर हटवण्याचा पुन्हा प्रयत्न करा",
+    "संग्रहीत सामग्री हटाने की फिर कोशिश करें",
   ],
 } as const;
 

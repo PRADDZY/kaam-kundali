@@ -7,6 +7,7 @@ import {
   readBytes,
 } from "@/lib/server/http";
 import { IMAGE_LIMIT, sanitizeImage } from "@/lib/server/images";
+import { ownerNotFound } from "@/lib/server/errors";
 import { requireOwner } from "@/lib/server/owner";
 import { store } from "@/lib/server/store";
 
@@ -17,6 +18,7 @@ export function POST(request: Request) {
   return handleApi(async () => {
     checkOrigin(request);
     const owner = await requireOwner(request);
+    if (owner.status === "deleting") throw ownerNotFound();
     const mime = request.headers
       .get("content-type")
       ?.split(";")[0]

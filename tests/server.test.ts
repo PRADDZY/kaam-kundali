@@ -2,9 +2,13 @@ import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as stageAsset } from "../app/api/assets/route";
+import { POST as deletePortfolio } from "../app/api/delete/route";
 import { GET as examples } from "../app/api/examples/route";
 import { GET as media } from "../app/api/media/[slug]/[asset]/route";
-import { POST as owner } from "../app/api/owner/route";
+import { GET as ownerState, POST as owner } from "../app/api/owner/route";
+import { GET as history } from "../app/api/owner/history/route";
+import { GET as ownerPublication } from "../app/api/owner/publication/route";
+import { GET as ownerMedia } from "../app/api/owner/publication/assets/[asset]/route";
 import { POST as publish } from "../app/api/publish/route";
 import { POST as withdraw } from "../app/api/withdraw/route";
 import { checkOrigin, readJson } from "../lib/server/http";
@@ -65,37 +69,119 @@ describe("owner and public route behavior", () => {
     vi.stubEnv("APP_TEST_STORE", "");
     vi.stubEnv("NODE_ENV", "development");
 
-    const post = (path: string, body: unknown, cookie = "") =>
+    const post = (
+      path: string,
+      body: unknown,
+      cookie = "",
+      expected?: string,
+    ) =>
       new Request(`${origin}${path}`, {
         method: "POST",
-        headers: { origin, cookie, "content-type": "application/json" },
+        headers: {
+          origin,
+          cookie,
+          "content-type": "application/json",
+          ...(expected ? { "x-expected-portfolio-slug": expected } : {}),
+        },
         body: JSON.stringify(body),
       });
     const created = await owner(post("/api/owner", { action: "create" }));
     expect(created.status).toBe(201);
-    const { slug, code } = await created.json();
+    const { slug, code, version, stateRevision } = await created.json();
+    expect({ version, stateRevision }).toEqual({
+      version: 0,
+      stateRevision: 0,
+    });
     const session = created.headers.get("set-cookie")?.split(";")[0] ?? "";
     const stranger = await owner(post("/api/owner", { action: "create" }));
     const strangerSession =
       stranger.headers.get("set-cookie")?.split(";")[0] ?? "";
-    const image = await sharp({
-      create: { width: 20, height: 20, channels: 3, background: "#224433" },
-    })
-      .png()
-      .toBuffer();
-    const staged = await stageAsset(
+    const strangerSlug = (await stranger.json()).slug;
+    const staleWorkspaceHeaders = {
+      cookie: strangerSession,
+      "x-expected-portfolio-slug": slug,
+    };
+    for (const [path, handler] of [
+      ["/api/owner", ownerState],
+      ["/api/owner/history", history],
+      ["/api/owner/publication", ownerPublication],
+    ] as const) {
+      const response = await handler(
+        new Request(`${origin}${path}`, { headers: staleWorkspaceHeaders }),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "OWNER_CONTEXT_CONFLICT",
+      });
+    }
+    const invalidAsset = await stageAsset(
       new Request(`${origin}/api/assets`, {
         method: "POST",
-        headers: { origin, cookie: session, "content-type": "image/png" },
-        body: new Uint8Array(image),
+        headers: { origin, ...staleWorkspaceHeaders },
+        body: "This must fail before reading the image.",
       }),
     );
-    expect(staged.status).toBe(201);
-    const { assetId } = await staged.json();
+    expect(invalidAsset.status).toBe(409);
+    expect(await invalidAsset.json()).toMatchObject({
+      code: "OWNER_CONTEXT_CONFLICT",
+    });
+    const privateHeaders = (cookie = session, expected = slug) => ({
+      cookie,
+      "x-expected-portfolio-slug": expected,
+    });
+    const summary = (cookie = session) =>
+      ownerPublication(
+        new Request(`${origin}/api/owner/publication`, {
+          headers: privateHeaders(cookie),
+        }),
+      );
+    expect(await (await summary()).json()).toEqual({
+      version: 0,
+      stateRevision: 0,
+      status: "draft",
+      manifest: null,
+    });
+    expect((await summary("")).status).toBe(404);
+
+    const stageImage = async (background: string) => {
+      const image = await sharp({
+        create: { width: 20, height: 20, channels: 3, background },
+      })
+        .png()
+        .toBuffer();
+      const staged = await stageAsset(
+        new Request(`${origin}/api/assets`, {
+          method: "POST",
+          headers: {
+            origin,
+            ...privateHeaders(),
+            "content-type": "image/png",
+          },
+          body: new Uint8Array(image),
+        }),
+      );
+      expect(staged.status).toBe(201);
+      return (await staged.json()).assetId as string;
+    };
+    const assetId = await stageImage("#224433");
+    const stagedOnlyId = await stageImage("#554433");
     const readMedia = (asset: string) =>
       media(new Request(`${origin}/api/media/${slug}/${asset}`), {
         params: Promise.resolve({ slug, asset }),
       });
+    const readPrivateMedia = (
+      asset: string,
+      version: number,
+      stateRevision: number,
+      headers = privateHeaders(),
+    ) =>
+      ownerMedia(
+        new Request(
+          `${origin}/api/owner/publication/assets/${asset}?version=${version}&stateRevision=${stateRevision}`,
+          { headers },
+        ),
+        { params: Promise.resolve({ asset }) },
+      );
     expect((await readMedia(assetId)).status).toBe(404);
 
     const project = {
@@ -109,6 +195,7 @@ describe("owner and public route behavior", () => {
     };
     const input = {
       expectedVersion: 0,
+      expectedStateRevision: 0,
       idempotencyKey: randomUUID(),
       manifest: {
         displayName: "Test contributor",
@@ -119,26 +206,48 @@ describe("owner and public route behavior", () => {
       },
     };
     expect(
-      (await publish(post("/api/publish", input, strangerSession))).status,
+      (
+        await publish(
+          post("/api/publish", input, strangerSession, strangerSlug),
+        )
+      ).status,
     ).toBe(422);
+    const publishPortfolio = (body: unknown, cookie = session) =>
+      publish(post("/api/publish", body, cookie, slug));
+    const published = await publishPortfolio(input);
+    expect(published.status).toBe(200);
+    expect(await published.json()).toEqual({
+      slug,
+      version: 1,
+      stateRevision: 1,
+      status: "published",
+    });
+    expect((await publishPortfolio(input)).status).toBe(200);
     expect((await publish(post("/api/publish", input, session))).status).toBe(
-      200,
+      409,
     );
-    expect((await publish(post("/api/publish", input, session))).status).toBe(
-      200,
-    );
+    expect(
+      (await publishPortfolio({ ...input, expectedStateRevision: 1 })).status,
+    ).toBe(409);
+    expect(
+      (
+        await publishPortfolio({
+          ...input,
+          manifest: { ...input.manifest, displayName: "Changed payload" },
+        })
+      ).status,
+    ).toBe(409);
     const invalid = {
       ...input,
       expectedVersion: 1,
+      expectedStateRevision: 1,
       idempotencyKey: randomUUID(),
       manifest: {
         ...input.manifest,
         projects: [{ ...project, assetIds: [randomUUID()] }],
       },
     };
-    expect((await publish(post("/api/publish", invalid, session))).status).toBe(
-      422,
-    );
+    expect((await publishPortfolio(invalid)).status).toBe(422);
     expect((await readMedia(assetId)).status).toBe(200);
     const browse = () =>
       examples(new Request(`${origin}/api/examples?category=plumbing`));
@@ -149,13 +258,77 @@ describe("owner and public route behavior", () => {
     );
     const restored = recovered.headers.get("set-cookie")?.split(";")[0] ?? "";
     expect((await recovered.json()).slug).toBe(slug);
-    expect((await withdraw(post("/api/withdraw", {}, restored))).status).toBe(
-      200,
-    );
+    const withdrawal = (expectedStateRevision: number) =>
+      withdraw(
+        post("/api/withdraw", { expectedStateRevision }, restored, slug),
+      );
+    const withdrawn = await withdrawal(1);
+    expect(withdrawn.status).toBe(200);
+    expect(await withdrawn.json()).toEqual({
+      slug,
+      version: 1,
+      stateRevision: 2,
+      status: "withdrawn",
+    });
+    const delayed = {
+      ...input,
+      expectedVersion: 1,
+      expectedStateRevision: 1,
+      idempotencyKey: randomUUID(),
+    };
+    expect((await publishPortfolio(delayed, restored)).status).toBe(409);
     expect((await readMedia(assetId)).status).toBe(404);
     expect((await (await browse()).json()).examples).toEqual([]);
-    expect((await publish(post("/api/publish", input, restored))).status).toBe(
-      409,
+    const withdrawnSummary = await summary(restored);
+    expect(withdrawnSummary.headers.get("cache-control")).toContain("no-store");
+    expect(await withdrawnSummary.json()).toEqual({
+      version: 1,
+      stateRevision: 2,
+      status: "withdrawn",
+      manifest: input.manifest,
+    });
+    const privatePhoto = await readPrivateMedia(assetId, 1, 2);
+    expect(privatePhoto.status).toBe(200);
+    expect(privatePhoto.headers.get("cache-control")).toContain("no-store");
+    expect(privatePhoto.headers.get("content-type")).toBe("image/webp");
+    expect((await readPrivateMedia(assetId, 1, 1)).status).toBe(409);
+    expect((await readPrivateMedia(stagedOnlyId, 1, 2)).status).toBe(404);
+    expect(
+      (await readPrivateMedia(assetId, 1, 2, privateHeaders(strangerSession)))
+        .status,
+    ).toBe(409);
+    expect((await publishPortfolio(input, restored)).status).toBe(409);
+    const republished = await publishPortfolio(
+      {
+        ...delayed,
+        expectedStateRevision: 2,
+        manifest: {
+          ...input.manifest,
+          projects: [{ ...project, assetIds: [stagedOnlyId] }],
+        },
+      },
+      restored,
     );
+    expect(republished.status).toBe(200);
+    expect(await republished.json()).toEqual({
+      slug,
+      version: 2,
+      stateRevision: 3,
+      status: "published",
+    });
+    expect((await withdrawal(1)).status).toBe(409);
+    expect((await readMedia(stagedOnlyId)).status).toBe(200);
+    expect((await readPrivateMedia(assetId, 2, 3)).status).toBe(404);
+    const deletion = (expectedStateRevision: number) =>
+      deletePortfolio(
+        post("/api/delete", { expectedStateRevision }, restored, slug),
+      );
+    expect((await deletion(2)).status).toBe(409);
+    expect((await readMedia(stagedOnlyId)).status).toBe(200);
+    const deleted = await deletion(3);
+    expect(deleted.status).toBe(200);
+    expect(deleted.headers.get("set-cookie")).toBeNull();
+    expect((await readMedia(stagedOnlyId)).status).toBe(404);
+    expect((await publishPortfolio(input, restored)).status).toBe(404);
   });
 });

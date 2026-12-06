@@ -37,17 +37,10 @@ jobs:
 
       - name: Install locked dependencies
         run: npm ci
-      - name: Formatting, lint and types
-        run: |
-          npm run format:check
-          npm run lint
-          npm run typecheck
-      - name: Domain and service tests
-        run: npm test
-      - name: Browser journey with isolated fixtures
+      - name: Quality checks and isolated browser journeys
         run: |
           npx --no-install playwright install --with-deps chromium
-          npm run test:e2e
+          npm run check
 
       - name: Secret and runtime dependency checks
         env:
@@ -106,7 +99,8 @@ jobs:
         env:
           CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
           VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
-        run: node scripts/smoke.mjs "$CANDIDATE_URL" "$GITHUB_SHA" candidate
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: node scripts/smoke.mjs "$CANDIDATE_URL" "$GITHUB_SHA" candidate "$PRODUCTION_URL"
 
       - name: Promote and verify public production
         if: steps.candidate.outputs.url != ''
@@ -136,6 +130,8 @@ jobs:
           [[ "$(node scripts/vercel-reference.mjs "$PRODUCTION_URL")" == "$candidate" ]]
           echo "Verified production: $PRODUCTION_URL for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Report CI-only mode
+      - name: Compile in CI-only mode
         if: vars.DEPLOY_ENABLED != 'true'
-        run: echo "Quality checks completed. Production deployment is awaiting configuration." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          npm run build
+          echo "Quality checks and production compilation passed in CI-only mode." >> "$GITHUB_STEP_SUMMARY"

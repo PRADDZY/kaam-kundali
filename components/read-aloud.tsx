@@ -1,23 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/lib/domain/catalog";
 import { textFor } from "@/lib/browser/strings";
 
 export function ReadAloud({
   language,
+  interfaceLanguage = language,
   content,
 }: {
   language: Locale;
+  interfaceLanguage?: Locale;
   content: string;
 }) {
   const [speaking, setSpeaking] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const active = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
     speechSynthesis.getVoices();
-    return () => speechSynthesis.cancel();
+    return () => {
+      if (!active.current) return;
+      active.current = null;
+      speechSynthesis.cancel();
+    };
   }, []);
 
   function toggle() {
@@ -26,6 +33,7 @@ export function ReadAloud({
       return;
     }
     if (speaking) {
+      active.current = null;
       speechSynthesis.cancel();
       setSpeaking(false);
       return;
@@ -44,11 +52,17 @@ export function ReadAloud({
     const utterance = new SpeechSynthesisUtterance(content);
     utterance.voice = voice;
     utterance.lang = voice.lang;
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => {
+    function finish(error?: SpeechSynthesisErrorCode) {
+      if (active.current !== utterance) return;
+      active.current = null;
       setSpeaking(false);
-      setUnavailable(true);
-    };
+      if (error && error !== "canceled" && error !== "interrupted")
+        setUnavailable(true);
+    }
+    utterance.onend = () => finish();
+    utterance.onerror = ({ error }) => finish(error);
+    speechSynthesis.cancel();
+    active.current = utterance;
     speechSynthesis.speak(utterance);
     setSpeaking(true);
   }
@@ -56,9 +70,11 @@ export function ReadAloud({
   return (
     <div className="read-aloud">
       <button type="button" className="button secondary small" onClick={toggle}>
-        {textFor(language, speaking ? "stopRead" : "read")}
+        {textFor(interfaceLanguage, speaking ? "stopRead" : "read")}
       </button>
-      {unavailable && <p role="status">{textFor(language, "noVoice")}</p>}
+      {unavailable && (
+        <p role="status">{textFor(interfaceLanguage, "noVoice")}</p>
+      )}
     </div>
   );
 }

@@ -19,6 +19,7 @@ export type PortfolioRow = {
   slug: string;
   recovery_hash: string;
   current_version: number;
+  state_revision: number;
   status: OwnerStatus;
   demo: boolean;
 };
@@ -44,6 +45,7 @@ type PublicationRow = {
   version: number;
   idempotency_key: string;
   expected_version: number;
+  expected_state_revision: number | null;
   manifest: unknown;
   created_at: string;
 };
@@ -55,7 +57,7 @@ export type Database = {
         PortfolioRow,
         Pick<PortfolioRow, "slug" | "recovery_hash"> &
           Partial<Pick<PortfolioRow, "demo">>,
-        Pick<PortfolioRow, "status">
+        never
       >;
       kk_sessions: Table<
         SessionRow,
@@ -70,8 +72,20 @@ export type Database = {
           },
         ]
       >;
-      kk_assets: Table<AssetRow>;
-      kk_publications: Table<PublicationRow>;
+      kk_assets: Table<AssetRow, Partial<AssetRow>, never>;
+      kk_publications: Table<
+        PublicationRow,
+        Partial<PublicationRow>,
+        Partial<PublicationRow>,
+        [
+          {
+            foreignKeyName: "kk_publications_portfolio_id_fkey";
+            columns: ["portfolio_id"];
+            referencedRelation: "kk_portfolios";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
       kk_schema_version: Table<{ version: number }>;
     };
     Views: Record<never, never>;
@@ -85,7 +99,7 @@ export type Database = {
         },
         PortfolioRow[]
       >;
-      kk_reserve_asset: Rpc<
+      kk_reserve_asset_v2: Rpc<
         {
           p_portfolio: string;
           p_digest: string;
@@ -95,18 +109,52 @@ export type Database = {
         },
         AssetRow[]
       >;
-      kk_mark_stale_assets: Rpc<
+      kk_mark_stale_assets_v2: Rpc<
         { p_portfolio: string },
         Pick<AssetRow, "id" | "storage_key">[]
       >;
-      kk_publish: Rpc<
+      kk_finish_asset_v2: Rpc<{ p_portfolio: string; p_asset: string }, string>;
+      kk_publish_v2: Rpc<
         {
           p_portfolio: string;
           p_expected: number;
+          p_expected_state_revision: number;
           p_key: string;
           p_manifest: unknown;
         },
-        number
+        PortfolioRow[]
+      >;
+      kk_withdraw_v2: Rpc<
+        { p_portfolio: string; p_expected_state_revision: number },
+        PortfolioRow[]
+      >;
+      kk_begin_delete_v2: Rpc<
+        { p_portfolio: string; p_expected_state_revision: number },
+        PortfolioRow[]
+      >;
+      kk_finish_delete_v2: Rpc<{ p_portfolio: string }, boolean>;
+      kk_owner_publication_v2: Rpc<
+        { p_portfolio: string },
+        {
+          version: number;
+          state_revision: number;
+          status: OwnerStatus;
+          manifest: unknown;
+        }[]
+      >;
+      kk_owner_media_v2: Rpc<
+        {
+          p_portfolio: string;
+          p_asset: string;
+          p_version: number;
+          p_state_revision: number;
+        },
+        {
+          version: number;
+          state_revision: number;
+          status: OwnerStatus;
+          storage_key: string | null;
+        }[]
       >;
       kk_publication: Rpc<
         { p_slug: string },

@@ -7,22 +7,22 @@ import {
   ROLE_IDS,
 } from "./catalog";
 
-const idSchema = z.uuid();
+export const publicationIdSchema = z.uuid().transform((id) => id.toLowerCase());
 const phoneSchema = z.string().regex(/^\+[1-9]\d{7,14}$/);
 const description = z.string().trim().min(1).max(560);
 
 export const projectSchema = z
   .strictObject({
-    id: idSchema,
+    id: publicationIdSchema,
     title: z.string().trim().min(1).max(100),
     description,
     category: z.enum(CATEGORY_IDS),
     tags: z.array(z.string().min(1).max(40)).max(3),
     role: z.enum(ROLE_IDS),
-    assetIds: z.array(idSchema).min(1).max(LIMITS.selectedFiles),
+    assetIds: z.array(publicationIdSchema).min(1).max(LIMITS.selectedFiles),
     date: z.iso.date().optional(),
     beforeAfter: z
-      .strictObject({ before: idSchema, after: idSchema })
+      .strictObject({ before: publicationIdSchema, after: publicationIdSchema })
       .optional(),
   })
   .superRefine(({ tags, category, assetIds, beforeAfter }, context) => {
@@ -88,8 +88,9 @@ export const manifestSchema = z
   });
 
 export const publicationSchema = z.strictObject({
-  expectedVersion: z.number().int().nonnegative(),
-  idempotencyKey: idSchema,
+  expectedVersion: z.int32().nonnegative(),
+  expectedStateRevision: z.int32().nonnegative(),
+  idempotencyKey: publicationIdSchema,
   manifest: manifestSchema,
 });
 

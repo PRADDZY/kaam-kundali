@@ -5,7 +5,13 @@ import sharp from "sharp";
 import { z } from "zod";
 import { manifestSchema, projectSchema } from "@/lib/domain/publication";
 import { sanitizeImage } from "./images";
-import { bucketName, database, liveStore, ownerFromRow } from "./supabase";
+import {
+  bucketName,
+  database,
+  liveStore,
+  ownerColumns,
+  ownerFromRow,
+} from "./supabase";
 
 const demoSchema = z.strictObject({
   slug: z.enum(["sample-workshop", "sample-tilework"]),
@@ -99,10 +105,10 @@ async function seedDemo(filename: string) {
   const raw = await readFile(join(process.cwd(), "fixtures", filename), "utf8");
   const fixture = demoSchema.parse(JSON.parse(raw));
   const backend = database();
-  const ownerColumns = "id,slug,current_version,status,demo";
+  const seedColumns = `${ownerColumns},demo` as const;
   const existing = await backend
     .from("kk_portfolios")
-    .select(ownerColumns)
+    .select(seedColumns)
     .eq("slug", fixture.slug)
     .maybeSingle();
   if (existing.error || existing.data?.demo === false)
@@ -116,7 +122,7 @@ async function seedDemo(filename: string) {
         recovery_hash: hash(randomBytes(32)),
         demo: true,
       })
-      .select(ownerColumns)
+      .select(seedColumns)
       .single();
     if (inserted.error)
       throw new Error("Could not initialize the sample portfolio.");
@@ -156,6 +162,7 @@ async function seedDemo(filename: string) {
   if (JSON.stringify(currentManifest) !== JSON.stringify(manifest)) {
     await liveStore.publish(owner, {
       expectedVersion: owner.version,
+      expectedStateRevision: owner.stateRevision,
       idempotencyKey: randomUUID(),
       manifest,
     });

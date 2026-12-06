@@ -554,10 +554,12 @@ label:not(.button, .check) {
 .owner-actions {
   margin-bottom: 0.6rem;
 }
-.recover-form {
+.recover-form,
+.recover-panel {
   margin-top: 1rem;
 }
-.recover-form summary {
+.recover-form summary,
+.recover-panel summary {
   min-height: 42px;
   font-weight: 620;
 }
@@ -802,21 +804,21 @@ label:not(.button, .check) {
     width: calc(100% - 32px);
   }
   .header-content {
-    grid-template-columns: 1fr auto;
+    display: flex;
+    flex-wrap: wrap;
     gap: 2px 12px;
     padding-top: 0.32rem;
   }
   .main-nav {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    order: 1;
+    flex-basis: 100%;
     gap: 15px;
   }
   .main-nav a {
     min-height: 44px;
   }
   .locale {
-    grid-column: 2;
-    grid-row: 1;
+    margin-inline-start: auto;
   }
   .hero {
     grid-template-columns: 1fr;

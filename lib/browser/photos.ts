@@ -163,7 +163,7 @@ export async function importPhotos(
 }
 
 export async function publicationImage(dataUrl: string) {
-  if (!dataUrl.startsWith("data:image/jpeg;base64,"))
+  if (!/^data:image\/(?:jpeg|webp);base64,/.test(dataUrl))
     throw new Error("Invalid draft photo");
   return (await fetch(dataUrl)).blob();
 }

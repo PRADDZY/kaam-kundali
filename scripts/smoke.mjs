@@ -1,10 +1,14 @@
-const [originArg, expectedCommit, mode] = process.argv.slice(2);
+const [originArg, expectedCommit, mode, publicOriginArg = originArg] =
+  process.argv.slice(2);
 const origin = new URL(originArg);
+const publicOrigin = new URL(publicOriginArg);
 if (
   origin.protocol !== "https:" ||
   origin.username ||
   origin.password ||
   origin.href !== `${origin.origin}/` ||
+  publicOrigin.protocol !== "https:" ||
+  publicOrigin.href !== `${publicOrigin.origin}/` ||
   !/^[a-f0-9]{40}$/.test(expectedCommit) ||
   !["candidate", "production"].includes(mode)
 ) {
@@ -58,6 +62,26 @@ async function verify() {
   );
   if ((await image.arrayBuffer()).byteLength === 0)
     throw new Error("The sample image is empty.");
+
+  const search = await request(
+    "/api/examples?category=plumbing",
+    "application/json",
+  );
+  const { examples } = await search.json();
+  if (
+    !Array.isArray(examples) ||
+    examples.length === 0 ||
+    examples.some(
+      ({ slug, portfolioUrl }) =>
+        typeof slug !== "string" ||
+        !/^[a-z0-9-]+$/.test(slug) ||
+        portfolioUrl !== new URL(`/p/${slug}`, publicOrigin).href,
+    )
+  ) {
+    throw new Error(
+      "Search results must use the configured public portfolio origin.",
+    );
+  }
 }
 
 const attempts = mode === "production" ? 16 : 6;

@@ -11,6 +11,7 @@ export type Owner = {
   id: string;
   slug: string;
   version: number;
+  stateRevision: number;
   status: OwnerStatus;
 };
 export type PublicSnapshot = Omit<PublicationManifest, "demo"> & {
@@ -27,6 +28,10 @@ export type PrivateVersion = {
   manifest: PublicationManifest;
   createdAt: string;
 };
+export type OwnerPublication = Pick<
+  Owner,
+  "version" | "stateRevision" | "status"
+> & { manifest: PublicationManifest | null };
 
 export type Store = {
   getOwner(sessionHash: string): Promise<Owner | null>;
@@ -42,14 +47,23 @@ export type Store = {
     expiresAt: string,
   ): Promise<Owner | null>;
   ownerHistory(owner: Owner): Promise<PrivateVersion[]>;
+  ownerPublication(owner: Owner): Promise<OwnerPublication>;
+  readOwnerMedia(
+    owner: Owner,
+    assetId: string,
+    expected: Pick<Owner, "version" | "stateRevision">,
+  ): Promise<Blob | null>;
   stageAsset(
     ownerId: string,
     image: SanitizedImage,
     assetId?: string,
   ): Promise<string>;
   publish(owner: Owner, publication: PublicationInput): Promise<Owner>;
-  withdraw(owner: Owner): Promise<Owner>;
-  deletePortfolio(owner: Owner): Promise<boolean>;
+  withdraw(owner: Owner, expectedStateRevision: number): Promise<Owner>;
+  deletePortfolio(
+    owner: Owner,
+    expectedStateRevision: number,
+  ): Promise<{ deleted: true } | { deleted: false; owner: Owner }>;
   readPublication(slug: string): Promise<PublicSnapshot | null>;
   readMedia(slug: string, assetId: string): Promise<Blob | null>;
   relatedExamples(category: Category, tags: string[]): Promise<Example[]>;

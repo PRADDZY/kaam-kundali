@@ -31,6 +31,7 @@ describe("publication manifest", () => {
     const project = manifest.projects[0];
     const input = {
       expectedVersion: 0,
+      expectedStateRevision: 0,
       idempotencyKey: "00000000-0000-4000-8000-000000002001",
       manifest: {
         ...manifest,
@@ -79,6 +80,25 @@ describe("publication manifest", () => {
         ...manifest,
         demo: true,
         contact: "+12025550123",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("canonicalizes references before validating distinct approved assets", () => {
+    const upper = "A0000000-0000-4000-8000-000000000002";
+    const project = {
+      ...manifest.projects[0],
+      assetIds: [firstAsset, upper],
+      beforeAfter: { before: firstAsset, after: upper.toLowerCase() },
+    };
+    expect(
+      manifestSchema.parse({ ...manifest, projects: [project] }).projects[0]
+        .assetIds,
+    ).toEqual([firstAsset, upper.toLowerCase()]);
+    expect(
+      manifestSchema.safeParse({
+        ...manifest,
+        projects: [{ ...project, assetIds: [upper, upper.toLowerCase()] }],
       }).success,
     ).toBe(false);
   });

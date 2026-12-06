@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { HttpError } from "./errors";
+import { isDeepStrictEqual } from "node:util";
+import { HttpError, ownerNotFound, publicationConflict } from "./errors";
 import type { Owner, PrivateVersion, Store } from "./types";
 
 type FixtureState = {
@@ -9,7 +10,11 @@ type FixtureState = {
   assets: Record<string, { ownerId: string; digest: string; bytes: string }>;
   versions: Record<
     string,
-    (PrivateVersion & { key: string; expected: number })[]
+    (PrivateVersion & {
+      key: string;
+      expected: number;
+      expectedStateRevision?: number;
+    })[]
   >;
 };
 
@@ -30,6 +35,7 @@ function access<T>(operation: (state: FixtureState) => T, persist = false): T {
       ? (JSON.parse(readFileSync(file, "utf8")) as FixtureState)
       : initialState()
     : (globalFixture.kaamFixture ??= initialState());
+  for (const owner of Object.values(state.owners)) owner.stateRevision ??= 0;
   const result = operation(state);
   if (file && persist) {
     const pending = `${file}.${process.pid}.tmp`;
@@ -45,7 +51,14 @@ function ownerSummary(owner: Owner): Owner {
     slug: owner.slug,
     status: owner.status,
     version: owner.version,
+    stateRevision: owner.stateRevision,
   };
+}
+
+function assetBlob(bytes: string) {
+  return new Blob([Uint8Array.from(Buffer.from(bytes, "base64"))], {
+    type: "image/webp",
+  });
 }
 
 export const fixtureStore: Store = {
@@ -67,6 +80,7 @@ export const fixtureStore: Store = {
         recovery: recoveryHash,
         status: "draft" as const,
         version: 0,
+        stateRevision: 0,
       };
       state.owners[owner.id] = owner;
       state.sessions[sessionHash] = { ownerId: owner.id, expiresAt };
@@ -86,20 +100,61 @@ export const fixtureStore: Store = {
   },
 
   async ownerHistory(owner) {
-    return access((state) =>
-      (state.versions[owner.id] ?? [])
+    return access((state) => {
+      const current = state.owners[owner.id];
+      if (!current || current.status === "deleting") return [];
+      return (state.versions[owner.id] ?? [])
         .slice(-25)
         .reverse()
         .map(({ version, manifest, createdAt }) => ({
           version,
           manifest,
           createdAt,
-        })),
-    );
+        }));
+    });
+  },
+
+  async ownerPublication(owner) {
+    return access((state) => {
+      const current = state.owners[owner.id];
+      if (!current) throw ownerNotFound();
+      const { version, stateRevision, status } = current;
+      return {
+        version,
+        stateRevision,
+        status,
+        manifest:
+          status === "deleting"
+            ? null
+            : (state.versions[owner.id]?.at(-1)?.manifest ?? null),
+      };
+    });
+  },
+
+  async readOwnerMedia(owner, assetId, expected) {
+    return access((state) => {
+      const current = state.owners[owner.id];
+      if (!current || current.status === "deleting") return null;
+      if (
+        current.version !== expected.version ||
+        current.stateRevision !== expected.stateRevision
+      )
+        throw publicationConflict();
+      const asset = state.assets[assetId];
+      const publication = state.versions[owner.id]?.at(-1);
+      return asset?.ownerId === owner.id &&
+        publication?.manifest.projects.some((project) =>
+          project.assetIds.includes(assetId),
+        )
+        ? assetBlob(asset.bytes)
+        : null;
+    });
   },
 
   async stageAsset(ownerId, image, assetId = randomUUID()) {
     return access((state) => {
+      const current = state.owners[ownerId];
+      if (!current || current.status === "deleting") throw ownerNotFound();
       const existing = Object.entries(state.assets).find(
         ([, asset]) =>
           asset.ownerId === ownerId && asset.digest === image.digest,
@@ -114,28 +169,31 @@ export const fixtureStore: Store = {
     }, true);
   },
 
-  async publish(owner, { expectedVersion, idempotencyKey, manifest }) {
+  async publish(
+    owner,
+    { expectedVersion, expectedStateRevision, idempotencyKey, manifest },
+  ) {
     return access((state) => {
       const current = state.owners[owner.id];
-      if (!current || current.status === "deleting")
-        throw new HttpError(404, "Portfolio not found.", "OWNER_NOT_FOUND");
+      if (!current || current.status === "deleting") throw ownerNotFound();
       const versions = (state.versions[owner.id] ??= []);
       const retry = versions.find((item) => item.key === idempotencyKey);
       if (
         retry &&
         retry.expected === expectedVersion &&
-        JSON.stringify(retry.manifest) === JSON.stringify(manifest) &&
+        retry.expectedStateRevision === expectedStateRevision &&
+        isDeepStrictEqual(retry.manifest, manifest) &&
         current.status === "published" &&
-        current.version === retry.version
+        current.version === retry.version &&
+        current.stateRevision === expectedStateRevision + 1
       )
         return ownerSummary(current);
-      if (retry || current.version !== expectedVersion) {
-        throw new HttpError(
-          409,
-          "The published version changed. Refresh before publishing again.",
-          "VERSION_CONFLICT",
-        );
-      }
+      if (
+        retry ||
+        current.version !== expectedVersion ||
+        current.stateRevision !== expectedStateRevision
+      )
+        throw publicationConflict();
       if (
         manifest.projects.some((project) =>
           project.assetIds.some(
@@ -150,6 +208,7 @@ export const fixtureStore: Store = {
         );
       }
       current.version++;
+      current.stateRevision++;
       current.status = "published";
       versions.push({
         version: current.version,
@@ -157,31 +216,44 @@ export const fixtureStore: Store = {
         createdAt: new Date().toISOString(),
         key: idempotencyKey,
         expected: expectedVersion,
+        expectedStateRevision,
       });
       return ownerSummary(current);
     }, true);
   },
 
-  async withdraw(owner) {
+  async withdraw(owner, expectedStateRevision) {
     return access((state) => {
       const current = state.owners[owner.id];
-      if (current.status === "deleting") {
-        throw new HttpError(404, "Portfolio not found.", "OWNER_NOT_FOUND");
-      }
+      if (!current || current.status === "deleting") throw ownerNotFound();
+      if (
+        current.status !== "published" ||
+        current.stateRevision !== expectedStateRevision
+      )
+        throw publicationConflict();
       current.status = "withdrawn";
+      current.stateRevision++;
       return ownerSummary(current);
     }, true);
   },
 
-  async deletePortfolio(owner) {
+  async deletePortfolio(owner, expectedStateRevision) {
     return access((state) => {
+      const current = state.owners[owner.id];
+      if (!current) throw ownerNotFound();
+      if (current.status !== "deleting") {
+        if (current.stateRevision !== expectedStateRevision)
+          throw publicationConflict();
+        current.status = "deleting";
+        current.stateRevision++;
+      }
       for (const [key, session] of Object.entries(state.sessions))
         if (session.ownerId === owner.id) delete state.sessions[key];
       for (const [key, asset] of Object.entries(state.assets))
         if (asset.ownerId === owner.id) delete state.assets[key];
       delete state.versions[owner.id];
       delete state.owners[owner.id];
-      return true;
+      return { deleted: true };
     }, true);
   },
 
@@ -202,19 +274,20 @@ export const fixtureStore: Store = {
   },
 
   async readMedia(slug, assetId) {
-    const publication = await fixtureStore.readPublication(slug);
-    if (
-      !publication?.projects.some((project) =>
-        project.assetIds.includes(assetId),
-      )
-    )
-      return null;
-    const asset = access((state) => state.assets[assetId]);
-    return asset
-      ? new Blob([Uint8Array.from(Buffer.from(asset.bytes, "base64"))], {
-          type: "image/webp",
-        })
-      : null;
+    return access((state) => {
+      const owner = Object.values(state.owners).find(
+        (item) => item.slug === slug && item.status === "published",
+      );
+      const asset = state.assets[assetId];
+      const publication = owner && state.versions[owner.id]?.at(-1);
+      return asset &&
+        asset.ownerId === owner?.id &&
+        publication?.manifest.projects.some((project) =>
+          project.assetIds.includes(assetId),
+        )
+        ? assetBlob(asset.bytes)
+        : null;
+    });
   },
 
   async relatedExamples(category, tags) {

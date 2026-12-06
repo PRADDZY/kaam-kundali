@@ -14,6 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run test:e2e",
     "seed:demo": "tsx --env-file-if-exists=.env.local lib/server/seed.ts"
   },
   "dependencies": {

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { CATEGORY_IDS, CATEGORY_TAGS } from "@/lib/domain/catalog";
+import { portfolioLink } from "@/lib/domain/enquiry";
 import { handleApi, HttpError, json } from "@/lib/server/http";
+import { publicOrigin } from "@/lib/server/runtime";
 import { store } from "@/lib/server/store";
 
 export const runtime = "nodejs";
@@ -23,10 +25,15 @@ export function GET(request: Request) {
     if (tags.length > 8 || tags.some((tag) => !allowed.includes(tag))) {
       throw new HttpError(400, "Choose tags from this category.", "TAGS");
     }
+    const origin = publicOrigin(new URL(request.url).origin);
+    const results = await store().relatedExamples(category.data, [
+      ...new Set(tags),
+    ]);
     return json({
-      examples: await store().relatedExamples(category.data, [
-        ...new Set(tags),
-      ]),
+      examples: results.map((result) => ({
+        ...result,
+        portfolioUrl: portfolioLink(origin, result.slug),
+      })),
     });
   });
 }

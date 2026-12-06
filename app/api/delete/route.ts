@@ -1,11 +1,9 @@
+import { checkOrigin, handleApi, json, limitRequest } from "@/lib/server/http";
 import {
-  checkOrigin,
-  handleApi,
-  json,
-  limitRequest,
-  ownerCookie,
-} from "@/lib/server/http";
-import { requireOwner } from "@/lib/server/owner";
+  ownerState,
+  readExpectedStateRevision,
+  requireOwner,
+} from "@/lib/server/owner";
 import { store } from "@/lib/server/store";
 
 export const runtime = "nodejs";
@@ -14,9 +12,11 @@ export function POST(request: Request) {
   return handleApi(async () => {
     checkOrigin(request);
     const owner = await requireOwner(request);
+    const expectedStateRevision = await readExpectedStateRevision(request);
     await limitRequest(request, "delete");
-    return (await store().deletePortfolio(owner))
-      ? json({ deleted: true }, 200, { "set-cookie": ownerCookie("", 0) })
-      : json({ deletionPending: true }, 202);
+    const result = await store().deletePortfolio(owner, expectedStateRevision);
+    return result.deleted
+      ? json({ deleted: true })
+      : json({ deletionPending: true, ...ownerState(result.owner) }, 202);
   });
 }

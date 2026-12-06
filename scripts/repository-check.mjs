@@ -9,7 +9,7 @@ const maximumBytes = 10_000_000;
 const generated =
   /(^|\/)(node_modules|\.next|\.vercel|dist|coverage|playwright-report|test-results|uploads|originals|videos)(\/|$)/i;
 const localFile =
-  /(^|\/)(kaam_kundali_build_plan\.md|\.env(?:\..+)?|.+\.(?:sqlite3?|db|mp4|mov|mkv|safetensors))$/i;
+  /(^|\/)(kaam_kundali_build_plan\.md|kaam_kundali_upgrade_specification[^/]*\.md|\.env(?:\..+)?|.+\.(?:sqlite3?|db|mp4|mov|mkv|safetensors))$/i;
 
 const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean);
 const history = git(["log", "--all", "--format=", "--name-only", "-z"])
@@ -18,6 +18,7 @@ const history = git(["log", "--all", "--format=", "--name-only", "-z"])
   .filter(Boolean);
 for (const name of new Set([...tracked, ...history])) {
   if (
+    ["docs/demo/linkedin.md", "linked.md"].includes(name.toLowerCase()) ||
     generated.test(name) ||
     (localFile.test(name) && name !== ".env.example")
   ) {

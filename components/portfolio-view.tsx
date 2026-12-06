@@ -1,5 +1,6 @@
 import { categoryText, roleText, textFor } from "@/lib/browser/strings";
 import type { Locale } from "@/lib/domain/catalog";
+import { projectLink } from "@/lib/domain/enquiry";
 import {
   publicCounts,
   whatsAppHref,
@@ -97,7 +98,9 @@ export function PortfolioView({
                     demo={demo}
                     language={language}
                     name={project.title}
-                    portfolioUrl={portfolioUrl}
+                    portfolioUrl={
+                      portfolioUrl && projectLink(portfolioUrl, project.id)
+                    }
                   />
                 )}
               </div>
@@ -147,15 +150,19 @@ export function Enquiry({
   language,
   name,
   portfolioUrl,
+  contentLanguage = language,
 }: {
   contact: string | null;
   demo: boolean;
   language: Locale;
   name: string;
   portfolioUrl?: string;
+  contentLanguage?: Locale;
 }) {
   const t = (key: Parameters<typeof textFor>[1]) => textFor(language, key);
-  if (demo) {
+  const href =
+    !demo && portfolioUrl ? whatsAppHref(contact, name, portfolioUrl) : null;
+  if (!href) {
     return (
       <details className="enquiry">
         <summary>{t("enquiry")}</summary>
@@ -163,13 +170,14 @@ export function Enquiry({
           <strong>{t("enquiryDraft")}</strong>
         </p>
         <p>
-          {t("enquiryAbout")} “{name}”. {portfolioUrl}
+          {t("enquiryAbout")} “<span lang={contentLanguage}>{name}</span>”.{" "}
+          {portfolioUrl}
         </p>
+        {!demo && <p className="muted">{t("noContact")}</p>}
       </details>
     );
   }
-  const href = portfolioUrl ? whatsAppHref(contact, name, portfolioUrl) : null;
-  return href ? (
+  return (
     <a
       href={href}
       className="button small"
@@ -178,7 +186,5 @@ export function Enquiry({
     >
       {t("enquiry")}
     </a>
-  ) : (
-    <p className="muted">{t("noContact")}</p>
   );
 }
